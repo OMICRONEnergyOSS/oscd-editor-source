@@ -59,4 +59,50 @@ describe('oscd-validation-actions', () => {
 
     await oneEvent(actions, 'toggle-report');
   });
+
+  describe('validator selection', () => {
+    beforeEach(async () => {
+      actions.validators = [
+        { id: 'schema', label: 'Schema' },
+        { id: 'template', label: 'Templates' },
+      ];
+      actions.selected = ['schema'];
+      await actions.updateComplete;
+    });
+
+    const openMenu = async () => {
+      actions.shadowRoot!.querySelector<HTMLElement>('.trigger')!.click();
+      await actions.updateComplete;
+    };
+
+    it('shows the checks only while the menu is open', async () => {
+      expect(actions.shadowRoot!.querySelector('oscd-checkbox')).to.equal(null);
+
+      await openMenu();
+      expect(actions.shadowRoot!.querySelectorAll('oscd-checkbox').length).to.equal(2);
+
+      await openMenu();
+      expect(actions.shadowRoot!.querySelector('oscd-checkbox')).to.equal(null);
+    });
+
+    it('emits the new selection when a check is toggled', async () => {
+      await openMenu();
+      const boxes = actions.shadowRoot!.querySelectorAll<
+        HTMLElement & { checked: boolean }
+      >('oscd-checkbox');
+      boxes[1].checked = true;
+      setTimeout(() => boxes[1].dispatchEvent(new Event('change')));
+
+      const event = await oneEvent(actions, 'validators-change');
+
+      expect(event.detail).to.deep.equal(['schema', 'template']);
+    });
+
+    it('disables Validate when no check is selected', async () => {
+      actions.selected = [];
+      await actions.updateComplete;
+
+      expect(button().disabled).to.equal(true);
+    });
+  });
 });

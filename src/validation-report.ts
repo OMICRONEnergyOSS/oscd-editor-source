@@ -100,7 +100,9 @@ export default class ValidationReport extends ScopedElementsMixin(LitElement) {
     const { location } = finding;
     if (location === undefined) {
       return html`<li class=${finding.severity}>
-        <span class="message">${finding.message}</span>
+        <span class="message"
+          >[${finding.validatorId}] ${finding.message}</span
+        >
       </li>`;
     }
     return html`<li class=${finding.severity}>
@@ -110,21 +112,23 @@ export default class ValidationReport extends ScopedElementsMixin(LitElement) {
         aria-label="${finding.message} (go to line ${location.line})"
         @click=${() => this.handleSelectFinding(finding)}
       >
-        <span class="message">${finding.message}</span>
+        <span class="message"
+          >[${finding.validatorId}] ${finding.message}</span
+        >
         <span class="location">line ${location.line}</span>
       </button>
     </li>`;
   }
 
   private renderBody() {
-    if (this.failure !== undefined) {
-      return html`<p class="failure" role="alert">
-        Validation could not complete: ${this.failure}
-      </p>`;
-    }
-    return html`<ul>
-      ${this.findings.map(finding => this.renderFinding(finding))}
-    </ul>`;
+    return html`${this.failure !== undefined
+      ? html`<p class="failure" role="alert">
+            Validation could not complete: ${this.failure}
+          </p>`
+      : nothing}
+      <ul>
+        ${this.findings.map(finding => this.renderFinding(finding))}
+      </ul>`;
   }
 
   render() {
@@ -147,7 +151,7 @@ export default class ValidationReport extends ScopedElementsMixin(LitElement) {
       <section style="height: ${this.height}px" aria-label="Validation report">
         <header>
           <h2>
-            ${this.failure !== undefined
+            ${this.failure !== undefined && this.findings.length === 0
               ? 'Validation failed'
               : `Errors: ${this.findings.length}`}
           </h2>

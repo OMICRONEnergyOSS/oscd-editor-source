@@ -2,22 +2,55 @@ import { LitElement, html, css, nothing, type PropertyValueMap } from 'lit';
 import { property, query, state } from 'lit/decorators.js';
 import { ScopedElementsMixin } from '@open-wc/scoped-elements/lit-element.js';
 import { newEditEventV2 } from '@openscd/oscd-api/utils.js';
+import { localstorage } from '@omicronenergy/oscd-ui/decorators/localstorage.js';
 import { OscdFilledButton } from '@omicronenergy/oscd-ui/button/OscdFilledButton.js';
 import { OscdAceEditor } from '@omicronenergy/oscd-ui/ace-editor/OscdAceEditor.js';
 import { OscdWarnDialog } from '@omicronenergy/oscd-ui/dialog/warning/OscdWarnDialog.js';
 
 import ValidationActions from './validation-actions.js';
 import ValidationReport from './validation-report.js';
-import { validateSchema } from './validation/schema/schema-validator.js';
+import {
+  SCHEMA_VALIDATOR_ID,
+  validateSchema,
+} from './validation/schema/schema-validator.js';
+import {
+  TEMPLATE_VALIDATOR_ID,
+  validateTemplate,
+} from './validation/template/template-validator.js';
 
 import type { EditV2, Transactor } from '@openscd/oscd-api';
-import type { ValidationSummary } from './validation-actions.js';
+import type {
+  ValidationSummary,
+  ValidatorOption,
+} from './validation-actions.js';
 import type { Finding, ValidationOutcome } from './validation/types.js';
 
 interface ValidationRun {
-  /** Editor text the outcome belongs to. */
+  /** Editor text the outcomes belong to. */
   text: string;
-  outcome: ValidationOutcome;
+  findings: Finding[];
+  /** Reasons of validators that could not complete, kept apart from findings. */
+  failures: string[];
+}
+
+const VALIDATORS: (ValidatorOption & {
+  run: (text: string) => Promise<ValidationOutcome>;
+})[] = [
+  { id: SCHEMA_VALIDATOR_ID, label: 'Schema', run: validateSchema },
+  { id: TEMPLATE_VALIDATOR_ID, label: 'Templates', run: validateTemplate },
+];
+
+/** Stored values naming unknown validators are dropped; unusable ones reset. */
+function deserializeSelectedValidators(raw: string): string[] {
+  const stored: unknown = JSON.parse(raw);
+  if (!Array.isArray(stored)) {
+    return [SCHEMA_VALIDATOR_ID];
+  }
+  const known = VALIDATORS.map(validator => validator.id).filter(id =>
+    stored.includes(id),
+  );
+  // An explicit empty choice is kept; only unusable values reset.
+  return known.length > 0 || stored.length === 0 ? known : [SCHEMA_VALIDATOR_ID];
 }
 
 export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
@@ -63,9 +96,22 @@ export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
   private lastRun?: ValidationRun;
 
   @state()
+  @localstorage<string[]>({
+    default: [SCHEMA_VALIDATOR_ID],
+    deserializer: deserializeSelectedValidators,
+  })
+  private selectedValidators: string[] = [SCHEMA_VALIDATOR_ID];
+
+  @state()
   private reportOpen = false;
 
   private initialXmlText = '';
+
+  constructor() {
+    super();
+    // localstorage keys its entries by host id.
+    this.id ||= 'oscd-editor-source';
+  }
 
   @query('oscd-ace-editor')
   oscdAceEditor!: OscdAceEditor;
@@ -103,13 +149,32 @@ export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
 
     const text = this.xmlText;
     this.validating = true;
-    const outcome = await validateSchema(text);
+    const selected = VALIDATORS.filter(validator =>
+      this.selectedValidators.includes(validator.id),
+    );
+    const outcomes = await Promise.all(
+      selected.map(async validator => ({
+        label: validator.label,
+        outcome: await validator.run(text),
+      })),
+    );
     this.validating = false;
 
-    this.lastRun = { text, outcome };
+    const run: ValidationRun = { text, findings: [], failures: [] };
+    outcomes.forEach(({ label, outcome }) => {
+      if (outcome.status === 'failed') {
+        run.failures.push(`${label}: ${outcome.reason}`);
+      } else {
+        run.findings.push(...outcome.findings);
+      }
+    });
+    this.lastRun = run;
     // Findings and failures need attention; a clean run clears the panel.
-    this.reportOpen =
-      outcome.status === 'failed' || outcome.findings.length > 0;
+    this.reportOpen = run.failures.length > 0 || run.findings.length > 0;
+  }
+
+  private handleValidatorsChange(e: CustomEvent<string[]>): void {
+    this.selectedValidators = e.detail;
   }
 
   private handleToggleReport(): void {
@@ -174,28 +239,28 @@ export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
   }
 
   private get validationSummary(): ValidationSummary | undefined {
-    const outcome = this.lastRun?.outcome;
-    if (outcome === undefined) {
+    const run = this.lastRun;
+    if (run === undefined) {
       return undefined;
     }
-    if (outcome.status === 'failed') {
-      return 'failed';
-    }
-    if (outcome.findings.length > 0) {
+    if (run.findings.length > 0) {
       return 'findings';
+    }
+    if (run.failures.length > 0) {
+      return 'failed';
     }
     // A clean result only describes the text that was validated.
     return this.lastRun?.text === this.xmlText ? 'clean' : undefined;
   }
 
   private renderReport() {
-    const outcome = this.lastRun?.outcome;
-    if (!this.reportOpen || outcome === undefined) {
+    const run = this.lastRun;
+    if (!this.reportOpen || run === undefined) {
       return nothing;
     }
     return html`<oscd-validation-report
-      .findings=${outcome.status === 'completed' ? outcome.findings : []}
-      .failure=${outcome.status === 'failed' ? outcome.reason : undefined}
+      .findings=${run.findings}
+      .failure=${run.failures.length > 0 ? run.failures.join(' ') : undefined}
       .stale=${this.lastRun?.text !== this.xmlText}
       @close=${this.handleCloseReport}
       @finding-select=${this.handleSelectFinding}
@@ -203,7 +268,6 @@ export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
   }
 
   render() {
-    const outcome = this.lastRun?.outcome;
     return html`
       <oscd-ace-editor
         .value=${this.xmlText}
@@ -215,9 +279,10 @@ export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
             .running=${this.validating}
             .disabled=${this.xmlText === ''}
             .summary=${this.validationSummary}
-            .findingCount=${outcome?.status === 'completed'
-              ? outcome.findings.length
-              : 0}
+            .findingCount=${this.lastRun?.findings.length ?? 0}
+            .validators=${VALIDATORS}
+            .selected=${this.selectedValidators}
+            @validators-change=${this.handleValidatorsChange}
             @validate=${this.handleValidate}
             @toggle-report=${this.handleToggleReport}
           ></oscd-validation-actions>

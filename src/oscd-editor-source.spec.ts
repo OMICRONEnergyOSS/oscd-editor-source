@@ -285,6 +285,48 @@ describe('oscd-editor-source', () => {
         .click();
     }
 
+    describe('validator selection persistence', () => {
+      afterEach(() => localStorage.removeItem('oscd-editor-source:selectedValidators'));
+
+      it('stores the chosen validators and restores them on a new instance', async () => {
+        actions().dispatchEvent(
+          new CustomEvent('validators-change', {
+            detail: ['schema', 'template'],
+            bubbles: true,
+            composed: true,
+          }),
+        );
+
+        const restored = await fixture<OscdEditorSource>(
+          html`<oscd-editor-source></oscd-editor-source>`,
+        );
+        await restored.updateComplete;
+
+        expect(
+          JSON.parse(localStorage.getItem('oscd-editor-source:selectedValidators')!),
+        ).to.deep.equal(['schema', 'template']);
+        expect(
+          restored.shadowRoot!.querySelector<
+            HTMLElement & { selected: string[] }
+          >('oscd-validation-actions')!.selected,
+        ).to.deep.equal(['schema', 'template']);
+      });
+
+      it('ignores unknown or malformed stored values', async () => {
+        localStorage.setItem('oscd-editor-source:selectedValidators', '["nope"]');
+
+        const restored = await fixture<OscdEditorSource>(
+          html`<oscd-editor-source></oscd-editor-source>`,
+        );
+
+        expect(
+          restored.shadowRoot!.querySelector<
+            HTMLElement & { selected: string[] }
+          >('oscd-validation-actions')!.selected,
+        ).to.deep.equal(['schema']);
+      });
+    });
+
     it('shows a tick and no report when the text is valid, until it changes', async () => {
       await validate(validText);
       await waitUntil(() => summary() === '✓ Valid', 'no success summary', {

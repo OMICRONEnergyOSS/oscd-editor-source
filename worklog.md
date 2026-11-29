@@ -10,6 +10,14 @@
 - `src/validation-actions.ts`, `src/validation-report.ts` — toolbar section and report panel, with sibling specs.
 - `src/oscd-editor-source.ts` — orchestration: report opens on findings or failure, closes on clean; stale report kept and flagged; tick hidden when text changes.
 
+**Template validation slice (implemented):**
+
+- `src/validation/template/` — `template-validator.ts` (`validateTemplate(text)`), `rules.ts` (sync port of `scl-template-validator` @ `d8f09ec`, issues carry the offending/owning element), `nsd.ts` (lazy parse), `source-index.ts` (start-tag scan → line/column per element of the **validated text**; if the scan and parse disagree, findings keep no location), `generated/nsd-assets.ts` (NSD 7-3, 7-4, 8-1 as strings).
+- Regenerate NSDs with `node scripts/generate-nsd-assets.mjs [path-to-scl-template-validator]` (local checkout, not a dependency).
+- Run is **failed** (not clean) for malformed text or SCL other than 2007B release > 3. Selectors escape quotes in ids. Fixed upstream bug: "Expected is [object]" now names the expected CDC.
+- UI: a "Checks" disclosure next to Validate selects Schema/Templates (default Schema only). Findings from all selected validators are merged, tagged `[validatorId]`; failures are shown alongside findings, not instead of them.
+- Verified: lint, `tsc --noEmit`, 41 tests in Chromium. Firefox/WebKit not run (browsers not installed on this machine). Not yet checked visually in the demo.
+
 **Open checks:** real cross-origin host load of the bundled build (only same-origin verified); worker reuse and cancel; "Errors: N" currently counts warnings too; optional comparison with `oscd-menu-validate` in the demo; one WebKit flake seen once in the "disables Apply after undo" test.
 
 **Local validator checkouts** (references, not plugin dependencies):

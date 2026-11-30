@@ -6,7 +6,10 @@ import type { Finding, ValidationOutcome } from '../types.js';
 
 export const TEMPLATE_VALIDATOR_ID = 'template';
 
-/** The bundled NSD files describe edition 2007B3 and later 2007B releases. */
+/**
+ * NSD files exist only for Edition 2.1 (SCL 2007B4) and later. The bundled
+ * files' "2007B3" names are the namespace version, not the SCL release.
+ */
 function isSupportedVersion(root: Element): boolean {
   return (
     root.getAttribute('version') === '2007' &&
@@ -28,11 +31,6 @@ function describeVersion(root: Element): string {
 export async function validateTemplate(
   text: string,
 ): Promise<ValidationOutcome> {
-  // Let the caller repaint its busy state before the synchronous work.
-  await new Promise<void>((resolve) => {
-    setTimeout(resolve, 0);
-  });
-
   const doc = new DOMParser().parseFromString(text, 'application/xml');
   if (doc.querySelector('parsererror')) {
     return {
@@ -43,7 +41,7 @@ export async function validateTemplate(
   if (!isSupportedVersion(doc.documentElement)) {
     return {
       status: 'failed',
-      reason: `Template validation needs SCL 2007B4 or later (release > 3); this document is ${describeVersion(doc.documentElement)}.`,
+      reason: `Template validation needs Edition 2.1 (SCL 2007B4) or later; this document is ${describeVersion(doc.documentElement)}.`,
     };
   }
 

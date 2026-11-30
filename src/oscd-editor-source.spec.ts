@@ -347,7 +347,7 @@ describe('oscd-editor-source', () => {
       expect(plugin.doc!.documentElement.querySelector('Header')).to.equal(
         null,
       );
-      expect(report()!.shadowRoot!.querySelectorAll('li').length).to.be.above(
+      expect(report()!.shadowRoot!.querySelectorAll('.findings li').length).to.be.above(
         0,
       );
 
@@ -390,8 +390,8 @@ describe('oscd-editor-source', () => {
       });
 
       expect(summary()).to.equal('Validation failed');
-      expect(report()!.shadowRoot!.querySelector('[role="alert"]')).to.not.equal(
-        null,
+      expect(report()!.shadowRoot!.querySelector('.failures') !== null).to.equal(
+        true,
       );
     });
   });

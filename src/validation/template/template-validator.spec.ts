@@ -56,7 +56,7 @@ describe('validateTemplate', () => {
       .to.equal(true);
   });
 
-  it('reports an unsupported SCL version as a failed run', async () => {
+  it('reports SCL release 3 (before Edition 2.1) as a failed run', async () => {
     const outcome = await validateTemplate(scl('', '3'));
 
     expect(outcome.status).to.equal('failed');

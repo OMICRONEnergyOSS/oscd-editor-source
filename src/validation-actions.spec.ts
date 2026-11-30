@@ -1,4 +1,4 @@
-import { expect, fixture, html, oneEvent } from '@open-wc/testing';
+import { expect, fixture, html, oneEvent, waitUntil } from '@open-wc/testing';
 
 import ValidationActions from './validation-actions.js';
 
@@ -103,6 +103,26 @@ describe('oscd-validation-actions', () => {
       await actions.updateComplete;
 
       expect(button().disabled).to.equal(true);
+    });
+
+    it('moves focus into the checks on open and back to the trigger on Escape', async () => {
+      await openMenu();
+      const boxes = actions.shadowRoot!.querySelectorAll('oscd-checkbox');
+      await waitUntil(
+        () => actions.shadowRoot!.activeElement === boxes[0],
+        'focus did not move into the checks',
+      );
+
+      boxes[0].dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }),
+      );
+      await actions.updateComplete;
+
+      expect(actions.shadowRoot!.querySelectorAll('oscd-checkbox').length).to.equal(0);
+      expect(
+        actions.shadowRoot!.activeElement ===
+          actions.shadowRoot!.querySelector('.trigger'),
+      ).to.equal(true);
     });
   });
 });

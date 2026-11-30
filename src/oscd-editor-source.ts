@@ -9,6 +9,7 @@ import { OscdWarnDialog } from '@omicronenergy/oscd-ui/dialog/warning/OscdWarnDi
 
 import ValidationActions from './validation-actions.js';
 import ValidationReport from './validation-report.js';
+import { runValidator } from './validation/run-validator.js';
 import {
   SCHEMA_VALIDATOR_ID,
   validateSchema,
@@ -23,7 +24,8 @@ import type {
   ValidationSummary,
   ValidatorOption,
 } from './validation-actions.js';
-import type { Finding, ValidationOutcome } from './validation/types.js';
+import type { Validate } from './validation/run-validator.js';
+import type { Finding } from './validation/types.js';
 
 interface ValidationRun {
   /** Editor text the outcomes belong to. */
@@ -33,9 +35,7 @@ interface ValidationRun {
   failures: string[];
 }
 
-const VALIDATORS: (ValidatorOption & {
-  run: (text: string) => Promise<ValidationOutcome>;
-})[] = [
+const VALIDATORS: (ValidatorOption & { run: Validate })[] = [
   { id: SCHEMA_VALIDATOR_ID, label: 'Schema', run: validateSchema },
   { id: TEMPLATE_VALIDATOR_ID, label: 'Templates', run: validateTemplate },
 ];
@@ -105,6 +105,12 @@ export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
   @state()
   private reportOpen = false;
 
+  @query('oscd-ace-editor')
+  oscdAceEditor!: OscdAceEditor;
+
+  @query('oscd-warn-dialog')
+  warnDialog!: OscdWarnDialog;
+
   private initialXmlText = '';
 
   constructor() {
@@ -112,12 +118,6 @@ export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
     // localstorage keys its entries by host id.
     this.id ||= 'oscd-editor-source';
   }
-
-  @query('oscd-ace-editor')
-  oscdAceEditor!: OscdAceEditor;
-
-  @query('oscd-warn-dialog')
-  warnDialog!: OscdWarnDialog;
 
   protected willUpdate(changedProps: PropertyValueMap<OscdEditorSource>): void {
     if (
@@ -149,13 +149,17 @@ export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
 
     const text = this.xmlText;
     this.validating = true;
+    // Let the busy state paint before validators that work synchronously.
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
     const selected = VALIDATORS.filter(validator =>
       this.selectedValidators.includes(validator.id),
     );
     const outcomes = await Promise.all(
       selected.map(async validator => ({
         label: validator.label,
-        outcome: await validator.run(text),
+        outcome: await runValidator(validator.run, text),
       })),
     );
     this.validating = false;
@@ -243,11 +247,12 @@ export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
     if (run === undefined) {
       return undefined;
     }
-    if (run.findings.length > 0) {
-      return 'findings';
-    }
+    // A check that could not run outranks findings: the result is incomplete.
     if (run.failures.length > 0) {
       return 'failed';
+    }
+    if (run.findings.length > 0) {
+      return 'findings';
     }
     // A clean result only describes the text that was validated.
     return this.lastRun?.text === this.xmlText ? 'clean' : undefined;
@@ -260,7 +265,7 @@ export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
     }
     return html`<oscd-validation-report
       .findings=${run.findings}
-      .failure=${run.failures.length > 0 ? run.failures.join(' ') : undefined}
+      .failures=${run.failures}
       .stale=${this.lastRun?.text !== this.xmlText}
       @close=${this.handleCloseReport}
       @finding-select=${this.handleSelectFinding}

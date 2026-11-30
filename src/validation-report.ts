@@ -17,9 +17,9 @@ export default class ValidationReport extends ScopedElementsMixin(LitElement) {
   @property({ attribute: false })
   findings: Finding[] = [];
 
-  /** Set when the run could not complete; shown instead of findings. */
-  @property({ type: String })
-  failure?: string;
+  /** One reason per validator that could not complete; shown alongside any findings. */
+  @property({ attribute: false })
+  failures: string[] = [];
 
   /** The text has changed since this report was produced. */
   @property({ type: Boolean })
@@ -28,7 +28,28 @@ export default class ValidationReport extends ScopedElementsMixin(LitElement) {
   @state()
   private height = 200;
 
+  @state()
+  private maxHeight = MIN_HEIGHT;
+
   private dragStart?: { pointerY: number; height: number };
+
+  private readonly resizeObserver = new ResizeObserver(() =>
+    this.updateMaxHeight(),
+  );
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    const container = this.container;
+    if (container !== null) {
+      this.resizeObserver.observe(container);
+    }
+    this.updateMaxHeight();
+  }
+
+  disconnectedCallback(): void {
+    this.resizeObserver.disconnect();
+    super.disconnectedCallback();
+  }
 
   private handleClose(): void {
     this.dispatchEvent(
@@ -50,7 +71,7 @@ export default class ValidationReport extends ScopedElementsMixin(LitElement) {
     if (e.button !== 0 || !(e.currentTarget instanceof HTMLElement)) {
       return;
     }
-    this.dragStart = { pointerY: e.clientY, height: this.height };
+    this.dragStart = { pointerY: e.clientY, height: this.shownHeight };
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
@@ -71,8 +92,8 @@ export default class ValidationReport extends ScopedElementsMixin(LitElement) {
 
   private handleSplitterKeyDown(e: KeyboardEvent): void {
     const steps: Record<string, () => void> = {
-      ArrowUp: () => this.setHeight(this.height + KEY_STEP),
-      ArrowDown: () => this.setHeight(this.height - KEY_STEP),
+      ArrowUp: () => this.setHeight(this.shownHeight + KEY_STEP),
+      ArrowDown: () => this.setHeight(this.shownHeight - KEY_STEP),
       Home: () => this.setHeight(MIN_HEIGHT),
       End: () => this.setHeight(this.maxHeight),
     };
@@ -84,12 +105,20 @@ export default class ValidationReport extends ScopedElementsMixin(LitElement) {
     step();
   }
 
-  private get maxHeight(): number {
+  /** The element whose height the report shares with its sibling pane. */
+  private get container(): Element | null {
     const root = this.getRootNode();
-    const container =
-      root instanceof ShadowRoot ? root.host : this.parentElement;
-    const available = container?.clientHeight ?? window.innerHeight;
-    return Math.max(MIN_HEIGHT, available - MIN_SIBLING_HEIGHT);
+    return root instanceof ShadowRoot ? root.host : this.parentElement;
+  }
+
+  private updateMaxHeight(): void {
+    const available = this.container?.clientHeight ?? window.innerHeight;
+    this.maxHeight = Math.max(MIN_HEIGHT, available - MIN_SIBLING_HEIGHT);
+  }
+
+  /** The preferred height kept within the current bounds. */
+  private get shownHeight(): number {
+    return Math.min(this.maxHeight, Math.max(MIN_HEIGHT, this.height));
   }
 
   private setHeight(height: number): void {
@@ -121,12 +150,12 @@ export default class ValidationReport extends ScopedElementsMixin(LitElement) {
   }
 
   private renderBody() {
-    return html`${this.failure !== undefined
-      ? html`<p class="failure" role="alert">
-            Validation could not complete: ${this.failure}
-          </p>`
+    return html`${this.failures.length > 0
+      ? html`<ul class="failures" aria-label="Checks that could not complete">
+            ${this.failures.map(failure => html`<li>${failure}</li>`)}
+          </ul>`
       : nothing}
-      <ul>
+      <ul class="findings">
         ${this.findings.map(finding => this.renderFinding(finding))}
       </ul>`;
   }
@@ -140,7 +169,7 @@ export default class ValidationReport extends ScopedElementsMixin(LitElement) {
         aria-label="Resize validation report"
         aria-valuemin=${MIN_HEIGHT}
         aria-valuemax=${this.maxHeight}
-        aria-valuenow=${this.height}
+        aria-valuenow=${this.shownHeight}
         tabindex="0"
         @pointerdown=${this.handleSplitterPointerDown}
         @pointermove=${this.handleSplitterPointerMove}
@@ -148,10 +177,10 @@ export default class ValidationReport extends ScopedElementsMixin(LitElement) {
         @pointercancel=${this.handleSplitterPointerEnd}
         @keydown=${this.handleSplitterKeyDown}
       ></div>
-      <section style="height: ${this.height}px" aria-label="Validation report">
+      <section style="height: ${this.shownHeight}px" aria-label="Validation report">
         <header>
           <h2>
-            ${this.failure !== undefined && this.findings.length === 0
+            ${this.failures.length > 0 && this.findings.length === 0
               ? 'Validation failed'
               : `Errors: ${this.findings.length}`}
           </h2>
@@ -230,7 +259,7 @@ export default class ValidationReport extends ScopedElementsMixin(LitElement) {
       margin-left: auto;
     }
 
-    ul {
+    .findings {
       flex: 1;
       margin: 0;
       padding: 0;
@@ -238,7 +267,7 @@ export default class ValidationReport extends ScopedElementsMixin(LitElement) {
       list-style: none;
     }
 
-    li {
+    .findings li {
       display: flex;
       padding: 6px 16px;
       border-bottom: 1px solid var(--_border);
@@ -247,7 +276,7 @@ export default class ValidationReport extends ScopedElementsMixin(LitElement) {
       user-select: text;
     }
 
-    li > .message {
+    .findings li > .message {
       flex: 1;
     }
 
@@ -270,11 +299,11 @@ export default class ValidationReport extends ScopedElementsMixin(LitElement) {
       color: var(--md-sys-color-primary, #6750a4);
     }
 
-    li.error {
+    .findings li.error {
       border-left: 3px solid var(--_error);
     }
 
-    li.warning {
+    .findings li.warning {
       border-left: 3px solid #b26a00;
     }
 
@@ -289,10 +318,17 @@ export default class ValidationReport extends ScopedElementsMixin(LitElement) {
       opacity: 0.7;
     }
 
-    .failure {
+    .failures {
+      flex: none;
       margin: 0;
-      padding: 12px 16px;
+      padding: 8px 16px;
+      list-style: none;
       color: var(--_error);
+    }
+
+    .failures li {
+      padding: 4px 0;
+      overflow-wrap: anywhere;
     }
   `;
 }

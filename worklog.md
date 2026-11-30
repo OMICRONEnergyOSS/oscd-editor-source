@@ -1,6 +1,20 @@
 # Source editor validation
 
-**Status:** Schema slice implemented (Validate button, status badge, resizable report, schema validator module). Verified: lint, `tsc --noEmit`, 34 tests in Chromium/Firefox/WebKit, and dev and bundled demos by screenshot (valid → "✓ Valid"; edited → "Errors: 1" with report row and line). Reliable error navigation is a known limitation, not a requirement for this milestone.
+**Status:** Schema and template slices implemented; review fixes done (lint, `tsc --noEmit`, 59 tests green in Chromium, Firefox and WebKit). Open: T6 and T13, both after the support-file realignment, which is planned but not started (blocked on Q2, Q3, Q5, Q6; see Support files from `docs`). Template slice not yet checked visually in the demo. Reliable error navigation is a known limitation, not a requirement for this milestone.
+
+## Open questions
+
+1. **Which SCL releases do the bundled NSDs apply to?** The template gate requires 2007B release > 3 (Edition 2.1 / SCL 2007B4 and later), matching upstream `scl-template-validator.ts:12` and its README ("only for Edition 2.1 and higher as only for those version NSD files exist"). The bundled NSDs are named `IEC_61850-7-3_2007B3`, `-7-4_2007B3` and `-8-1_2003A2`; we read "2007B3" as the namespace version, not the SCL `release`. Not confirmed against the IEC text. If release 3 (Edition 2) documents should also be validated, the gate and the spec in `template-validator.spec.ts` must change, and Edition 2 NSDs may be needed. With support files from `docs` (see below) this becomes a naming question: which NSD names a release-3 document asks for.
+2. **Naming convention for support files.** Who owns it, and where is it written down so plugins and distributions agree? Christian Dinkel (30/11/2026): any form is fine "so long as they're well-known and deterministically dynamically constructible"; IEC reuses the same file names (and the 2003 namespace URI) across revisions, so "we're on our own there". Candidates:
+   - `SCL_2007B4.xsd` / `SCL.2007B4.xsd`: flat, one file per version; only works with flattened XSDs (Q3).
+   - `SCL.xsd#2007B4`: no longer ends in `.xsd`, so extension checks break (our worker's `endsWith('.xsd')`); `#` reads as a URL fragment if names are ever treated as URLs.
+   - `2007B4/SCL.xsd`, `2007B1/SCL.xsd` (directory prefix): keeps IEC's own file names, so a multi-file schema keeps working (`2007B4/SCL_BaseTypes.xsd` next to `2007B4/SCL.xsd`, includes resolved within the prefix). Christian: nicer for the CoMPAS-style distributed schema case. **Leading candidate**, because it also answers Q3. Not yet checked: whether `/` in `docs` keys causes trouble in the shell (rename/close) or in save/download plugins.
+   - NSDs: official NSD names already carry their own version (`IEC_61850-7-4_2007B3.nsd`), and that version is not the SCL release (Q1), so NSDs should **not** live under an SCL-release prefix.
+3. **Single-file or multi-file XSDs?** The bundled XSDs are single flattened files (no `xs:include`). The official IEC SCL schema is several files (`SCL.xsd` including `SCL_*.xsd`). Either distributions supply flattened files under the well-known name, or the engine must resolve includes from other `docs` entries (natural with the directory-prefix naming in Q2). Not yet checked whether `xmlvalidate.js` can load several schema files.
+4. **How to pick NSDs from the document.** The SCL root carries the SCL release, not the NSD release. Candidates: build names from the namespace declared in the document (`ldNs`/`lnNs`-style values, e.g. "IEC 61850-7-4:2007B"), then pick the highest loaded release with that prefix. I can't be sure of the exact namespace attributes and value formats per Edition; confirm against the standard (`iec-61850`) before designing. Ties to Q1.
+5. **Exact match or fallback?** Today `scl-version.ts` maps several releases to one XSD (`2007`, `2007A`, `2007B1` → 2007B). With constructed names, either the document's exact name must be present (the distribution adds aliases), or the plugin falls back to the nearest lower release with the same version and revision. Exact match is simplest and matches "construct names you don't know about"; fallback is friendlier but hides mismatches.
+6. **Transition.** Christian: plugins should not bundle defaults; distributions load them. Do we drop the bundled XSD/NSD modules in one step, or keep them as a temporary fallback until a distribution (and our demo) loads the files?
+7. **Multi-version files.** Christian: "SCL demands that we correctly handle multi-version files, and at the same time makes it actively impossible to do so in line with the XML standard." An SCD can combine parts from different editions (e.g. an Edition 1 ICD's IED in an Edition 2 SCD) under the same namespace URI. Picking one XSD from the root's `version`/`revision`/`release` is therefore a simplification: mixed-edition parts can produce schema errors that are not real defects. Decide whether this is an accepted, documented limitation for now, or whether some parts should be validated against their own edition. For templates, choosing NSDs per declared namespace (Q4) already points that way.
 
 **Implemented (where):**
 
@@ -12,11 +26,43 @@
 
 **Template validation slice (implemented):**
 
-- `src/validation/template/` — `template-validator.ts` (`validateTemplate(text)`), `rules.ts` (sync port of `scl-template-validator` @ `d8f09ec`, issues carry the offending/owning element), `nsd.ts` (lazy parse), `source-index.ts` (start-tag scan → line/column per element of the **validated text**; if the scan and parse disagree, findings keep no location), `generated/nsd-assets.ts` (NSD 7-3, 7-4, 8-1 as strings).
+- `src/validation/template/` — `template-validator.ts` (`validateTemplate(text)`), `rules.ts` (sync port of `scl-template-validator` @ `d8f09ec`, issues carry the offending/owning element), `nsd.ts` (`createNsdLoader`: parse once, retry after a failed load; page-wide `loadNsd` on purpose), `source-index.ts` (start-tag scan → line/column per element of the **validated text**; if the scan and parse disagree, findings keep no location), `generated/nsd-assets.ts` (NSD 7-3, 7-4, 8-1 as strings).
 - Regenerate NSDs with `node scripts/generate-nsd-assets.mjs [path-to-scl-template-validator]` (local checkout, not a dependency).
-- Run is **failed** (not clean) for malformed text or SCL other than 2007B release > 3. Selectors escape quotes in ids. Fixed upstream bug: "Expected is [object]" now names the expected CDC.
-- UI: a "Checks" disclosure next to Validate selects Schema/Templates (default Schema only). Findings from all selected validators are merged, tagged `[validatorId]`; failures are shown alongside findings, not instead of them.
-- Verified: lint, `tsc --noEmit`, 41 tests in Chromium. Firefox/WebKit not run (browsers not installed on this machine). Not yet checked visually in the demo.
+- Run is **failed** (not clean) for malformed text or SCL other than 2007B release > 3 (Edition 2.1+, matches upstream `release > 3`; see Q1). Selectors escape quotes in ids. Fixed upstream bug: "Expected is [object]" now names the expected CDC.
+- UI: a "Checks" disclosure next to Validate selects Schema/Templates (default Schema only). Findings from all selected validators are merged, tagged `[validatorId]`; failures are listed per validator alongside findings, not instead of them. Any failure makes the badge read "Validation failed" (the count stays in the report header). `src/validation/run-validator.ts` turns a throwing validator into a failed outcome, so one broken check cannot block the run.
+- Test trap: a failing `expect(domElement).to.equal(null)` makes chai serialize the element and the runner hangs ("did not finish", 0 tests). Assert counts or booleans instead.
+
+**Open review issues** (part of the template validation job; both wait for the realignment):
+
+- **T6 — Main-thread work.** The ~840 KB NSD parse and the rules run on the main thread; `setTimeout(0)` in `handleValidate` only allows one repaint first. After the realignment the NSD parse goes away; judge the rules' cost alone and choose a worker, batching (as upstream's `for await`), or accepting it with a measured cost.
+- **T13 — Missing orchestration test.** No `oscd-editor-source.spec.ts` case covers two validators with merged findings, or a failure shown alongside findings (badge must read "Validation failed"). Write it against the new XSD/NSD inputs from `docs`.
+
+## Support files from `docs` (realignment, 2026-11-30, not yet started)
+
+**Source:** Christian Dinkel, 30/11/2026: give each XSD/NSD (and NSDoc etc.) a well-known filename that encodes version/revision; distributions load them into the shell's `docs` (the "bundle defaults in the plugin" part was withdrawn); plugins look them up by name. At runtime, always **construct** the filename from the edited document, so a plugin built for Edition 2.1 can validate an Edition 3.0 file once the distribution provides the matching schema.
+
+**What this changes in our design:**
+
+- **Data vs. code.** XSD and NSD files are data, supplied by the distribution through `docs`. The validation engine (`engine-assets.ts`: xmlvalidate JS + WASM) is code and stays bundled.
+- **Validators take resources as input.** The portable module keeps no OpenSCD imports: `validateSchema(xml, xsd)` and `validateTemplate(text, nsd)` receive resolved resources. A small pure resolver (`docs: Record<string, XMLDocument>` + edited text → file names → documents) sits beside them; the plugin passes its `docs` property. A missing file is a **failed** run naming the file it looked for (e.g. "No `SCL_2007B4.xsd` loaded; the distribution must provide it").
+- **Replace lookup tables with name construction.** `scl-version.ts` `versionToSchema` and the `release > 3` gate become "build the name, look it up". Unknown future editions work if the file is present (Q5 decides exact vs. fallback).
+- **The shell already supports this.** `oscd-shell` keeps any name in `docs`, but only `editable` extensions (`cid icd iid scd sed ssd`) are listed as documents, so `.xsd`/`.nsd` entries stay out of the document picker. Distributions add them via `oscd-open` or by setting `docs`. Plugins only read; they never dispatch `oscd-open` for support files.
+- **Cost.** NSDs arrive already parsed (`XMLDocument`), so the ~840 KB parse disappears from our path. The XSD must be serialized for the worker; cache the string by document identity (a `WeakMap`), not module-wide.
+- **Coupling.** Cross-plugin and distribution coupling moves from code to a naming convention (Q2). Users can override a schema by opening a file with the same name; acceptable, maybe desirable.
+
+**Impact on open items:**
+
+- The page-wide `loadNsd` cache in `nsd.ts` goes away once NSDs come from `docs` (the `WeakMap` replaces it).
+- T6: the NSD parse cost goes; the rules still run on the main thread, so T6 shrinks to "rules only".
+- The NSD generator script and `generated/nsd-assets.ts` (and `generated/xsd-assets.ts`) are removed once the transition (Q6) completes.
+- Demo: `demo/index.html` must load the support files into `docs` next to `sample.scd`. Specs need small fixture XSD/NSD docs instead of the bundled ones.
+
+**Proposed order (to review; blocked on Q2, Q3, Q5, Q6):**
+
+1. Refactor: validators accept the resolved XSD/NSD; still fed from the bundled modules. Behavior unchanged.
+2. Add the name builder and `docs` resolver with specs (exact match, unknown future version, missing file → failed run).
+3. Wire the plugin's `docs` into the resolver; load the support files in the demo.
+4. Per Q6, remove the bundled XSD/NSD modules and the generator script.
 
 **Open checks:** real cross-origin host load of the bundled build (only same-origin verified); worker reuse and cancel; "Errors: N" currently counts warnings too; optional comparison with `oscd-menu-validate` in the demo; one WebKit flake seen once in the "disables Apply after undo" test.
 

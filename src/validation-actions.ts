@@ -1,5 +1,5 @@
-import { LitElement, html, css, nothing } from 'lit';
-import { property, state } from 'lit/decorators.js';
+import { LitElement, html, css, nothing, type PropertyValues } from 'lit';
+import { property, query, state } from 'lit/decorators.js';
 import { ScopedElementsMixin } from '@open-wc/scoped-elements/lit-element.js';
 import { OscdOutlinedButton } from '@omicronenergy/oscd-ui/button/OscdOutlinedButton.js';
 import { OscdOutlinedIconButton } from '@omicronenergy/oscd-ui/iconbutton/OscdOutlinedIconButton.js';
@@ -44,14 +44,38 @@ export default class ValidationActions extends ScopedElementsMixin(LitElement) {
   @property({ type: Number })
   findingCount = 0;
 
+  @state()
+  private menuOpen = false;
+
+  @query('.trigger')
+  private trigger?: HTMLElement;
+
+  @query('.menu oscd-checkbox')
+  private firstCheck?: OscdCheckbox;
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    document.addEventListener('click', this.handleOutsideClick);
+  }
+
+  protected async updated(changedProps: PropertyValues): Promise<void> {
+    if (changedProps.has('menuOpen') && this.menuOpen && this.firstCheck !== undefined) {
+      // The checkbox can only take focus once it has rendered its own input.
+      await this.firstCheck.updateComplete;
+      this.firstCheck.focus();
+    }
+  }
+
+  disconnectedCallback(): void {
+    document.removeEventListener('click', this.handleOutsideClick);
+    super.disconnectedCallback();
+  }
+
   private handleValidate(): void {
     this.dispatchEvent(
       new CustomEvent('validate', { bubbles: true, composed: true }),
     );
   }
-
-  @state()
-  private menuOpen = false;
 
   private readonly handleOutsideClick = (e: MouseEvent): void => {
     if (!e.composedPath().includes(this)) {
@@ -62,6 +86,7 @@ export default class ValidationActions extends ScopedElementsMixin(LitElement) {
   private handleKeydown(e: KeyboardEvent): void {
     if (e.key === 'Escape' && this.menuOpen) {
       this.menuOpen = false;
+      this.trigger?.focus();
     }
   }
 
@@ -69,17 +94,11 @@ export default class ValidationActions extends ScopedElementsMixin(LitElement) {
     this.menuOpen = !this.menuOpen;
   }
 
-  connectedCallback(): void {
-    super.connectedCallback();
-    document.addEventListener('click', this.handleOutsideClick);
-  }
-
-  disconnectedCallback(): void {
-    document.removeEventListener('click', this.handleOutsideClick);
-    super.disconnectedCallback();
-  }
-
-  private handleSelectionChange(id: string, checked: boolean): void {
+  private handleSelectionChange(id: string, e: Event): void {
+    if (!(e.target instanceof OscdCheckbox)) {
+      return;
+    }
+    const { checked } = e.target;
     const selected = this.validators
       .map(validator => validator.id)
       .filter(validatorId =>
@@ -124,16 +143,18 @@ export default class ValidationActions extends ScopedElementsMixin(LitElement) {
   }
 
   private renderChecksMenu() {
-    return html`<div class="menu" role="group" aria-label="Validators">
+    return html`<div
+      id="validator-menu"
+      class="menu"
+      role="group"
+      aria-label="Validators"
+    >
       ${this.validators.map(
         validator => html`<label>
           <oscd-checkbox
             .checked=${this.selected.includes(validator.id)}
             @change=${(e: Event) =>
-              this.handleSelectionChange(
-                validator.id,
-                (e.target as HTMLInputElement).checked,
-              )}
+              this.handleSelectionChange(validator.id, e)}
           ></oscd-checkbox>
           ${validator.label}
         </label>`,
@@ -165,7 +186,7 @@ export default class ValidationActions extends ScopedElementsMixin(LitElement) {
           ? html`<oscd-outlined-icon-button
                 class="trigger"
                 aria-label="Choose validators"
-                aria-haspopup="true"
+                aria-controls="validator-menu"
                 aria-expanded=${this.menuOpen ? 'true' : 'false'}
                 ?disabled=${this.running}
                 @click=${this.handleToggleMenu}

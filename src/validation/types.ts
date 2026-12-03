@@ -13,6 +13,11 @@ export interface Finding {
   raw?: unknown;
 }
 
+/** What a validator may read besides the text: the host's documents, e.g. support files such as `2007B4/SCL.xsd`. */
+export interface ValidationContext {
+  docs: Record<string, XMLDocument>;
+}
+
 /** A run that could not complete is `failed`; it says nothing about the document. */
 export type ValidationOutcome =
   | { status: 'completed'; findings: Finding[] }

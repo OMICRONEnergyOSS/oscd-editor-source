@@ -1,6 +1,6 @@
 import { expect } from '@open-wc/testing';
 
-import { getSchemaKey, sniffSclVersion } from './scl-version.js';
+import { schemaFileName, sniffSclVersion } from './scl-version.js';
 
 describe('sniffSclVersion', () => {
   it('reads version attributes from the root start tag', () => {
@@ -33,14 +33,20 @@ describe('sniffSclVersion', () => {
   });
 });
 
-describe('getSchemaKey', () => {
-  it('maps versions to the bundled schemas', () => {
-    const key = (version: string, revision: string, release: string) =>
-      getSchemaKey({ version, revision, release });
-    expect(key('', '', '')).to.equal('2003');
-    expect(key('2007', 'B', '')).to.equal('2007B');
-    expect(key('2007', 'B', '3')).to.equal('2007B4');
-    expect(key('2007', 'B', '4')).to.equal('2007B4');
-    expect(key('2099', 'Z', '9')).to.equal(null);
+describe('schemaFileName', () => {
+  const name = (version: string, revision: string, release: string) =>
+    schemaFileName({ version, revision, release });
+
+  it('joins version, revision and release verbatim', () => {
+    expect(name('2007', 'B', '')).to.equal('2007B/SCL.xsd');
+    expect(name('2007', 'B', '4')).to.equal('2007B4/SCL.xsd');
+  });
+
+  it('builds names for versions it does not know about', () => {
+    expect(name('2007', 'C', '1')).to.equal('2007C1/SCL.xsd');
+  });
+
+  it('maps an Edition 1 root without version attributes to 2003', () => {
+    expect(name('', '', '')).to.equal('2003/SCL.xsd');
   });
 });

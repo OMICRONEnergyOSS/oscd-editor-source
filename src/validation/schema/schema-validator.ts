@@ -1,6 +1,10 @@
-import { getSchemaKey, sniffSclVersion } from './scl-version.js';
+import { schemaFileName, sniffSclVersion } from './scl-version.js';
 
-import type { Finding, ValidationOutcome } from '../types.js';
+import type {
+  Finding,
+  ValidationContext,
+  ValidationOutcome,
+} from '../types.js';
 
 export const SCHEMA_VALIDATOR_ID = 'schema';
 
@@ -10,6 +14,22 @@ const VALIDATION_TIMEOUT_MS = 20_000;
 // Fixed internal names; the engine treats a name ending in `.xsd` as a schema.
 const XSD_NAME = 'scl.xsd';
 const XML_NAME = 'document.xml';
+
+/**
+ * Serialized schemas by document. Page-wide on purpose: keyed by document
+ * identity, so it holds nothing stale and lets every editor instance (and
+ * every name a distribution aliases to the same document) serialize once.
+ */
+const serializedSchemas = new WeakMap<XMLDocument, string>();
+
+function serializeSchema(schema: XMLDocument): string {
+  let text = serializedSchemas.get(schema);
+  if (text === undefined) {
+    text = new XMLSerializer().serializeToString(schema);
+    serializedSchemas.set(schema, text);
+  }
+  return text;
+}
 
 interface EngineError {
   file: string;
@@ -136,6 +156,7 @@ function request<T>(
 async function runEngine(
   xml: string,
   xsd: string,
+  xsdName: string,
   engineSource: string,
   wasmBase64: string,
 ): Promise<ValidationOutcome> {
@@ -153,7 +174,10 @@ async function runEngine(
       'Loading the schema',
     );
     if (!loaded) {
-      return { status: 'failed', reason: 'The schema could not be loaded.' };
+      return {
+        status: 'failed',
+        reason: `The schema '${xsdName}' could not be loaded.`,
+      };
     }
 
     const errors: EngineError[] = [];
@@ -192,7 +216,10 @@ async function runEngine(
   }
 }
 
-export async function validateSchema(xml: string): Promise<ValidationOutcome> {
+export async function validateSchema(
+  xml: string,
+  { docs }: ValidationContext,
+): Promise<ValidationOutcome> {
   if (typeof Worker === 'undefined') {
     return {
       status: 'failed',
@@ -208,23 +235,23 @@ export async function validateSchema(xml: string): Promise<ValidationOutcome> {
     };
   }
 
-  const schemaKey = getSchemaKey(version);
-  if (schemaKey === null) {
+  const xsdName = schemaFileName(version);
+  const schema = docs[xsdName];
+  if (schema === undefined) {
     return {
       status: 'failed',
-      reason: `No bundled schema for SCL version '${version.version}', revision '${version.revision}', release '${version.release}'.`,
+      reason: `No schema '${xsdName}' loaded; the distribution must provide it.`,
     };
   }
 
   try {
-    const [{ xsdAssets }, { engineSource, engineWasmBase64 }] =
-      await Promise.all([
-        import('./generated/xsd-assets.js'),
-        import('./generated/engine-assets.js'),
-      ]);
+    const { engineSource, engineWasmBase64 } = await import(
+      './generated/engine-assets.js'
+    );
     return await runEngine(
       xml,
-      xsdAssets[schemaKey],
+      serializeSchema(schema),
+      xsdName,
       engineSource,
       engineWasmBase64,
     );

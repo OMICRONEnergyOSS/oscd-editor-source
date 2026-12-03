@@ -41,6 +41,7 @@
     "test:update": "oscd test --update",
     "updates": "oscd updates",
     "deploy": "oscd deploy",
+    "demo:xsd": "node scripts/flatten-xsd.mjs",
     "prepare": "oscd install-hooks"
   },
   "dependencies": {

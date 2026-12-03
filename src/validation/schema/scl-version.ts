@@ -4,19 +4,6 @@ export interface SclVersion {
   release: string;
 }
 
-export type SchemaKey = '2003' | '2007B' | '2007B4';
-
-const versionToSchema: Partial<Record<string, SchemaKey>> = {
-  '': '2003',
-  '2007': '2007B',
-  '2007A': '2007B',
-  '2007B': '2007B',
-  '2007B1': '2007B',
-  '2007B2': '2007B4',
-  '2007B3': '2007B4',
-  '2007B4': '2007B4',
-};
-
 // Anchored: only a prolog (declaration, comments, doctype) may precede the root.
 const rootStartTag =
   /^\uFEFF?(?:\s|<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<!DOCTYPE[^>]*>)*<SCL((?:\s+[^\s=>/]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*\/?>/;
@@ -41,10 +28,16 @@ export function sniffSclVersion(xml: string): SclVersion | null {
   };
 }
 
-export function getSchemaKey({
+/**
+ * The well-known `docs` name of the schema for this SCL version: the root's
+ * version, revision and release verbatim (`2007B4/SCL.xsd`). Edition 1 roots
+ * carry no version attributes and map to `2003/SCL.xsd`.
+ */
+export function schemaFileName({
   version,
   revision,
   release,
-}: SclVersion): SchemaKey | null {
-  return versionToSchema[version + revision + release] ?? null;
+}: SclVersion): string {
+  const prefix = version === '' ? '2003' : `${version}${revision}${release}`;
+  return `${prefix}/SCL.xsd`;
 }

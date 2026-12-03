@@ -148,6 +148,7 @@ export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
     }
 
     const text = this.xmlText;
+    const context = { docs: this.docs ?? {} };
     this.validating = true;
     // Let the busy state paint before validators that work synchronously.
     await new Promise<void>((resolve) => {
@@ -159,7 +160,7 @@ export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
     const outcomes = await Promise.all(
       selected.map(async validator => ({
         label: validator.label,
-        outcome: await runValidator(validator.run, text),
+        outcome: await runValidator(validator.run, text, context),
       })),
     );
     this.validating = false;

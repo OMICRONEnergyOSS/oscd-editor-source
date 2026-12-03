@@ -27,6 +27,53 @@ Code folding is supported out of the box. There are convienence toolbar actions 
 
 The editor uses Ace through oscd-ui's `OscdAceEditor`. With focus in the editor, press F1 to see the available commands or Ctrl+, to change settings such as the theme. Editor settings are persisted in local storage.
 
+### Validation
+
+The Validate button checks the text shown in the editor (applied or not). Use
+"Checks" next to it to choose the validators: Schema (XSD) and Templates
+(data type templates against the IEC NSD files). Findings are listed in a
+resizable report; clicking one moves the cursor to its line. A check that
+could not run (for example a missing schema) is reported as "Validation
+failed", never as valid.
+
+### Validation support files
+
+The plugin does not bundle SCL schemas. It reads them from the host's `docs`
+(the open documents map every plugin receives), under a well-known name that
+it builds from the edited document. The distribution (or the user) loads the
+files into `docs`; any number of plugins can share them. Plugins only read
+these entries; the shell keeps them out of the document picker.
+
+**Schema name rule.** The name is `<prefix>/SCL.xsd`. The prefix is the SCL
+root's `version`, `revision` and `release` attributes joined verbatim, leaving
+out any that are missing:
+
+| SCL root | Schema name |
+|---|---|
+| no `version` attribute (Edition 1) | `2003/SCL.xsd` |
+| `version="2007" revision="B"` (Edition 2) | `2007B/SCL.xsd` |
+| `version="2007" revision="B" release="4"` (Edition 2.1) | `2007B4/SCL.xsd` |
+| `version="2007" revision="C" release="5"` (Edition 2.2) | `2007C5/SCL.xsd` |
+| `version="2007" revision="C" release="1"` (a future edition) | `2007C1/SCL.xsd` |
+
+- **No `version` means Edition 1.** The Edition 1 schema defines no version
+  attributes on the root, so a root without `version` is looked up as
+  `2003/SCL.xsd` (`2003` is the Edition 1 SCL namespace year).
+- **Exact match only.** There is no fallback to a nearby version. If the
+  name is not in `docs`, the schema check fails and names the file it looked
+  for. To cover variants with one file (say `2007B1` with the `2007B` schema),
+  load the same document under each name; it is serialized only once.
+  Only do that when the schema really accepts those documents: the 2007B
+  schema, for example, allows no `release` attribute.
+- **One self-contained file.** The validation engine loads a single schema, so
+  `SCL.xsd` must have no `xs:include`. The official IEC schemas are
+  multi-file; flatten them with `npm run demo:xsd` (see Local demo).
+- **Unknown future versions work** without a plugin update, as soon as the
+  distribution provides the matching file.
+
+Template validation still uses NSD files bundled with the plugin; moving them
+to `docs` as well is planned.
+
 ## `<oscd-editor-source>`
 
 ## What is this?
@@ -99,6 +146,19 @@ npm run start
 
 This starts the development server for `demo/index.html`. Use
 `npm run start:bundle` to serve the bundled demo instead.
+
+The demo loads the schemas from `demo/support/<prefix>/SCL.xsd` into `docs`,
+as a distribution would. They were flattened from the multi-file IEC schemas
+(CoMPAS layout, `SCL<prefix>/SCL.xsd`, for example from
+`com-pas/compas-scl-xsd`). To regenerate or add a version, put its
+`SCL<prefix>/` folder in a temporary source directory and run:
+
+```bash
+npm run demo:xsd -- <sourceDir> demo/support
+```
+
+Then add the name to the list in `demo/index.html`. The IEC files are subject
+to the IEC CC-EULA; see `demo/support/Disclaimer.md`.
 
 &copy; 2025 OMICRON electronics GmbH
 

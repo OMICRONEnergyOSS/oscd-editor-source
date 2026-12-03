@@ -269,6 +269,19 @@ describe('oscd-editor-source', () => {
     const invalidText =
       '<SCL xmlns="http://www.iec.ch/61850/2003/SCL" version="2007" revision="B" release="4"><Header/></SCL>';
 
+    let schema: XMLDocument;
+
+    before(async () => {
+      const xsd = await fetch('/demo/support/2007B4/SCL.xsd').then(response =>
+        response.text(),
+      );
+      schema = new DOMParser().parseFromString(xsd, 'application/xml');
+    });
+
+    beforeEach(() => {
+      plugin.docs = { ...plugin.docs, '2007B4/SCL.xsd': schema };
+    });
+
     const actions = () =>
       plugin.shadowRoot!.querySelector('oscd-validation-actions')!;
     const report = () =>
@@ -383,7 +396,7 @@ describe('oscd-editor-source', () => {
       expect(editor.getCursorPosition().row).to.equal(line - 1);
     });
 
-    it('reports an unsupported schema version as a failed run', async () => {
+    it('reports a version without a loaded schema as a failed run', async () => {
       await validate(validText.replace('release="4"', 'release="9"'));
       await waitUntil(() => report() !== null, 'no report opened', {
         timeout: 6000,

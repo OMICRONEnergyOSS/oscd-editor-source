@@ -20,10 +20,20 @@
       oscdShell.setAttribute(name, value);
     }
 
+    const parse = text => new DOMParser().parseFromString(text, 'application/xml');
+    const load = path => fetch(path).then(r => r.text()).then(parse);
+
+    // Support files under their well-known names, as a distribution would
+    // provide them (see README, "Validation support files").
+    const schemaNames = ['2003/SCL.xsd', '2007B/SCL.xsd', '2007B4/SCL.xsd', '2007C5/SCL.xsd'];
+    const schemas = await Promise.all(
+      schemaNames.map(name => load(`support/${name}`)),
+    );
+
     const filename = 'sample.scd';
-    const sample = await fetch(filename).then(r => r.text());
     oscdShell.docs = {
-      [filename]: new DOMParser().parseFromString(sample, 'application/xml'),
+      ...Object.fromEntries(schemaNames.map((name, i) => [name, schemas[i]])),
+      [filename]: await load(filename),
     };
     oscdShell.docName = filename;
 

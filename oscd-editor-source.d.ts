@@ -1,31 +1,18 @@
 import { LitElement, type PropertyValueMap } from 'lit';
-import type * as AceGlobal from 'ace-builds';
-import { EditV2, Transactor } from '@openscd/oscd-api';
-import AceEditor from 'ace-custom-element';
-import 'ace-custom-element/dist/ace/mode-xml.js';
-import 'ace-custom-element/dist/ace/ext-searchbox.js';
-import 'ace-custom-element/dist/ace/ext-themelist.js';
-import './ace-theme-oscd.js';
-import 'ace-custom-element/dist/ace/ext-settings_menu.js';
 import { OscdFilledButton } from '@omicronenergy/oscd-ui/button/OscdFilledButton.js';
-import { OscdIcon } from '@omicronenergy/oscd-ui/icon/OscdIcon.js';
-import { OscdOutlinedIconButton } from '@omicronenergy/oscd-ui/iconbutton/OscdOutlinedIconButton.js';
-import { OscdOutlinedButton } from '@omicronenergy/oscd-ui/button/OscdOutlinedButton.js';
-import { WarnDialog } from './warn-dialog.js';
-declare global {
-    interface Window {
-        ace: typeof AceGlobal;
-    }
-}
-declare const OscdEditorSource_base: typeof LitElement & import("@open-wc/scoped-elements/lit-element.js").ScopedElementsHostConstructor;
+import { OscdAceEditor } from '@omicronenergy/oscd-ui/ace-editor/OscdAceEditor.js';
+import { OscdWarnDialog } from '@omicronenergy/oscd-ui/dialog/warning/OscdWarnDialog.js';
+import ValidationActions from './validation-actions.js';
+import ValidationReport from './validation-report.js';
+import type { EditV2, Transactor } from '@openscd/oscd-api';
+declare const OscdEditorSource_base: typeof LitElement & import("@open-wc/dedupe-mixin").Constructor<import("@open-wc/scoped-elements/types.js").ScopedElementsHost> & import("@open-wc/scoped-elements/types.js").ScopedElementsHostConstructor;
 export default class OscdEditorSource extends OscdEditorSource_base {
     static scopedElements: {
-        'ace-editor': typeof AceEditor;
+        'oscd-ace-editor': typeof OscdAceEditor;
         'oscd-filled-button': typeof OscdFilledButton;
-        'oscd-outlined-button': typeof OscdOutlinedButton;
-        'oscd-outlined-icon-button': typeof OscdOutlinedIconButton;
-        'oscd-icon': typeof OscdIcon;
-        'warn-dialog': typeof WarnDialog;
+        'oscd-warn-dialog': typeof OscdWarnDialog;
+        'oscd-validation-actions': typeof ValidationActions;
+        'oscd-validation-report': typeof ValidationReport;
     };
     editor: Transactor<EditV2>;
     docs: Record<string, XMLDocument>;
@@ -34,20 +21,28 @@ export default class OscdEditorSource extends OscdEditorSource_base {
     docVersion?: unknown;
     locale?: string;
     editCount: number;
-    private dirty;
     xmlText: string;
-    _initialXmlText: string;
-    aceEditor: AceEditor;
-    warnDialog: WarnDialog;
-    connectedCallback(): void;
-    disconnectedCallback(): void;
+    private dirty;
+    private validating;
+    private lastRun?;
+    private selectedValidators;
+    private reportOpen;
+    oscdAceEditor: OscdAceEditor;
+    warnDialog: OscdWarnDialog;
+    private initialXmlText;
+    constructor();
+    protected firstUpdated(): Promise<void>;
+    protected willUpdate(changedProps: PropertyValueMap<OscdEditorSource>): void;
     private handleAceChange;
-    collapseAll(): void;
-    expandAll(): void;
-    formatXml(): void;
-    openSettings(): void;
+    private handleValidate;
+    private handleValidatorsChange;
+    private handleToggleReport;
+    private handleCloseReport;
+    private handleSelectFinding;
     applyChanges(): void;
-    protected updated(changedProps: PropertyValueMap<OscdEditorSource>): void;
+    private get validationSummary();
+    private get validatorLabels();
+    private renderReport;
     render(): import("lit-html").TemplateResult<1>;
     static styles: import("lit").CSSResult;
 }

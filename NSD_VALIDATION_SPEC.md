@@ -2,8 +2,6 @@
 
 Status: draft for review. Supersedes the NSD parts of `worklog.md`.
 
-Verify every step with `npm run lint`, `npx tsc --noEmit`, `npm test` (Chromium, Firefox, WebKit).
-
 ---
 
 # Taxonomy
@@ -122,9 +120,11 @@ Two const tables; everything else reads them. Basis and confidence as comments.
 | ---------------- | -------------------------------------------------- | -------------------------------------------------------------- |
 | `2003`           | not declared; IED has no version → no default      | attributes absent                                              |
 | `2007B`          | none declared → no default                         | `use="optional"`, no `default`; no release attribute           |
-| `2007B4`         | `2003` / `A` / `1`                                 | `use="optional" default="…"`                                   |
-| `2007C5`         | `2003` / `A` / `1`                                 | `use="optional" default="…"` (checked in the XSD)              |
+| `2007B4`         | `2003` / `A` (release: never defaulted)            | `use="optional" default="…"`                                   |
+| `2007C5`         | `2003` / `A` (release: never defaulted)            | `use="optional" default="…"` (checked in the XSD)              |
 | other            | none (the unknown-key rule)                        | not verified                                                   |
+
+The XSDs also default the release to `1`; we leave it out on purpose. A missing release means the release-less edition (`2007B` → Edition 2), not a guessed one.
 
 An IED without a usable version has no default namespace: undeclared parts are not checked, with a note (same as an unknown key below). A new SCL edition needs a row here, after checking its XSD.
 
@@ -191,7 +191,7 @@ Nothing in the resolver names 7-4 or 7-3: any NSD found by namespace, vendor inc
 
 ## `nsd-validation-engine.ts` — the checks
 
-`checkTypes(types, set, context): TemplateIssue[]` (issue = `{ title, detail, element }`). Logic ported from `scl-template-validator` (`rules.ts` today); only missing items and wrong CDCs are reported, only `presCond="M"`, no `EnumType` checks. Every lookup (LN class, base class, CDC, constructed attribute) searches `set.chain` in order and takes the first hit; this replaces the fixed `nsd74`/`nsd73` lookups.
+`checkTypes(group, set): TemplateIssue[]` (issue = `{ title, detail, element }`). Logic ported from `scl-template-validator` (`rules.ts` today); only missing items and wrong CDCs are reported, only `presCond="M"`, no `EnumType` checks. Every lookup (LN class, base class, CDC, constructed attribute) searches `set.chain` in order and takes the first hit; this replaces the fixed `nsd74`/`nsd73` lookups.
 
 - **Type references** (no NSD): `DO`/`SDO`, Enum/Struct `DA`/`BDA` without `type`; `type` pointing at nothing. Run once per type across groups.
 - **LNodeType:** `lnClass` present; mandatory data objects of the LN class and its base classes exist.
@@ -228,10 +228,10 @@ Severity `error`, message `title (detail)` as today, plus `source: { nsd, docNam
 
 # Part 2 — Integration into the editor plugin
 
-- **`types.ts`:** `Finding.severity` becomes `'error' | 'warning' | 'info'`; add `source?: { nsd: string; docName: string }`.
+- **`Finding`** (in `validation-report.ts`): `severity` becomes `'error' | 'warning' | 'info'`; add `source?: { nsd: string; docName: string }`.
 - **Orchestration:** `oscd-editor-source.ts` already passes `docs` through `ValidationContext`; no change beyond the new `Finding` fields.
 - **Report (`validation-report.ts`):** shows `source` as a tooltip on the finding; renders `info` apart from errors.
-- **Badge:** counts errors only (not warnings, not info). A run with only info notes shows the tick and does not open the report; a "N notes" hint is a possible later addition.
+- **Badge:** counts errors and warnings, not info notes. A run with only info notes shows the tick and does not open the report; a "N notes" hint is a possible later addition.
 - **Removed:** the `release > 3` gate and `isSupportedVersion`, `template/nsd.ts` (`loadNsd`), `template/generated/nsd-assets.ts`, `scripts/generate-nsd-assets.mjs`, `rules.ts` (replaced by the engine).
 - **Demo:** `demo/index.html` loads every `demo/support/*.nsd` and `*.snsd` into `docs`. The 8-1 files `IEC_61850-8-1_2003.snsd` and `IEC_61850-8-1_2003A4.snsd` are already in `demo/support`; the bundled 8-1 (`2003A2`) goes away with the generated assets.
 - **README:** NSD section: identification by header (not file name), last duplicate wins, latest release wins, `DependsOn` release honoured if loaded, inference table, what is not checked and why.

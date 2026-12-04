@@ -1,10 +1,10 @@
 import { schemaFileName, sniffSclVersion } from './scl-version.js';
 
 import type {
-  Finding,
   ValidationContext,
   ValidationOutcome,
-} from '../types.js';
+} from '../run-validator.js';
+import type { Finding } from '../../validation-report.js';
 
 export const SCHEMA_VALIDATOR_ID = 'schema';
 

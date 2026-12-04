@@ -1,4 +1,4 @@
-import type { FindingLocation } from '../types.js';
+import type { FindingLocation } from '../../validation-report.js';
 
 /**
  * Locations of element start tags in document order. DOMParser exposes no

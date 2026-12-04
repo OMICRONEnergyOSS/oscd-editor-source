@@ -1,75 +1,88 @@
-import { loadNsd } from './nsd.js';
-import { validateDataTypeTemplates } from './rules.js';
+import { checkTypeReferences, checkTypes } from './nsd-validation-engine.js';
+import { planNamespaces } from './nsd-planner.js';
+import { buildNsdRegistry } from './nsd-registry.js';
+import { resolveNsdSet } from './nsd-resolver.js';
 import { locateElements } from './source-index.js';
 
-import type { Finding, ValidationOutcome } from '../types.js';
+import type { TemplateIssue } from './nsd-validation-engine.js';
+import type {
+  ValidationContext,
+  ValidationOutcome,
+} from '../run-validator.js';
+import type { Finding } from '../../validation-report.js';
 
 export const TEMPLATE_VALIDATOR_ID = 'template';
 
 /**
- * NSD files exist only for Edition 2.1 (SCL 2007B4) and later. The bundled
- * files' "2007B3" names are the namespace version, not the SCL release.
+ * Validates the DataTypeTemplates of the given text against the NSD files in
+ * the host's `docs`, each LN's types against the NSD of its own namespace.
  */
-function isSupportedVersion(root: Element): boolean {
-  return (
-    root.getAttribute('version') === '2007' &&
-    root.getAttribute('revision') === 'B' &&
-    Number(root.getAttribute('release')) > 3
-  );
-}
-
-function describeVersion(root: Element): string {
-  const [version, revision, release] = ['version', 'revision', 'release'].map(
-    name => root.getAttribute(name),
-  );
-  return version === null
-    ? 'missing a version attribute'
-    : `${version}${revision ?? ''}${release === null ? ' (no release attribute)' : release}`;
-}
-
-/** Validates the DataTypeTemplates of the given text against the NSD files. */
 export async function validateTemplate(
   text: string,
+  { docs }: ValidationContext,
 ): Promise<ValidationOutcome> {
   const doc = new DOMParser().parseFromString(text, 'application/xml');
-  if (doc.querySelector('parsererror')) {
+  if (doc.querySelector('parsererror') !== null) {
     return {
       status: 'failed',
-      reason: 'The text is not well-formed XML; fix it or run schema validation.',
-    };
-  }
-  if (!isSupportedVersion(doc.documentElement)) {
-    return {
-      status: 'failed',
-      reason: `Template validation needs Edition 2.1 (SCL 2007B4) or later; this document is ${describeVersion(doc.documentElement)}.`,
+      reason:
+        'The text is not well-formed XML; fix it or run schema validation.',
     };
   }
 
-  const dataTypeTemplates = doc.querySelector('DataTypeTemplates');
-  if (!dataTypeTemplates) {
+  if (doc.querySelector('DataTypeTemplates') === null) {
     return { status: 'completed', findings: [] };
   }
 
-  let issues;
-  try {
-    issues = validateDataTypeTemplates(dataTypeTemplates, await loadNsd());
-  } catch (error) {
-    return {
-      status: 'failed',
-      reason: error instanceof Error ? error.message : String(error),
+  const registry = buildNsdRegistry(docs);
+  const plan = planNamespaces(doc, registry);
+  const notes = new Set<string>([...registry.notes, ...plan.notes]);
+  const checked: { issue: TemplateIssue; source?: Finding['source'] }[] = [];
+
+  plan.groups.forEach((group) => {
+    const resolution = resolveNsdSet(registry, group.namespace);
+    resolution.notes.forEach(note => notes.add(note));
+
+    if (resolution.set === undefined) {
+      return;
+    }
+
+    const source = {
+      nsd: group.namespace,
+      docName: resolution.set.chain[0].docName,
     };
-  }
+    checkTypes(group, resolution.set).forEach(issue =>
+      checked.push({ issue, source }),
+    );
+  });
+  checkTypeReferences(doc).forEach(issue => checked.push({ issue }));
 
   const locations = locateElements(text, doc);
-  const findings: Finding[] = issues.map((issue) => {
+  const findings: Finding[] = checked.map(({ issue, source }) => {
     const location = locations?.get(issue.element);
+
     return {
       validatorId: TEMPLATE_VALIDATOR_ID,
       severity: 'error',
       message: `${issue.title} (${issue.detail})`,
       ...(location ? { location } : {}),
+      ...(source ? { source } : {}),
       raw: { title: issue.title, detail: issue.detail },
     };
   });
+  findings.sort(
+    (a, b) =>
+      (a.location?.line ?? 0) - (b.location?.line ?? 0) ||
+      (a.location?.column ?? 0) - (b.location?.column ?? 0),
+  );
+
+  notes.forEach(note =>
+    findings.push({
+      validatorId: TEMPLATE_VALIDATOR_ID,
+      severity: 'info',
+      message: note,
+    }),
+  );
+
   return { status: 'completed', findings };
 }

@@ -1,15 +1,15 @@
 # Source editor validation
 
-**Status (2026-12-03):** Schema validation and the first template validation are implemented. Schema support files now come only from the shell's `docs` (`<prefix>/SCL.xsd`, nothing bundled; lint, `tsc --noEmit` and 62 tests green in Chromium, Firefox and WebKit). The template validator still uses bundled NSDs and the wrong `release > 3` gate; its replacement is fully specified in **`NSD_VALIDATION_SPEC.md`** (the source of truth for NSD work: design, decisions, post-v1 tasks, implementation order). Not yet checked visually in the demo: the template slice. Reliable error navigation is a known limitation, not a requirement for this milestone.
+**Status (2026-12-03):** Schema validation and the first template validation are implemented. Schema support files now come only from the shell's `docs` (`<prefix>/SCL.xsd`, nothing bundled; lint, `tsc --noEmit` and 62 tests green). The template validator still uses bundled NSDs and the wrong `release > 3` gate; its replacement is fully specified in **`NSD_VALIDATION_SPEC.md`** (the source of truth for NSD work: design, decisions, post-v1 tasks, implementation order). Not yet checked visually in the demo: the template slice. Reliable error navigation is a known limitation, not a requirement for this milestone.
 
 Working agreement: git is read-only for the agent (the user stages and commits, and runs prettier). Verify with `npm run lint`, `npx tsc --noEmit`, `npm test`.
 
 ## Implemented
 
-- `src/validation/types.ts`: `Finding`, `ValidationContext { docs }`, `ValidationOutcome` (completed | failed). `Validate = (text, context)`; the plugin passes `this.docs ?? {}`.
+- `Finding` and `isProblem` live in `src/validation-report.ts`; `ValidationContext { docs }`, `ValidationOutcome` (completed | failed) and `Validate = (text, context)` in `src/validation/run-validator.ts`. The plugin passes `this.docs ?? {}`.
 - `src/validation/schema/`: `scl-version.ts` (`sniffSclVersion` root-tag sniff; `schemaFileName` → `<prefix>/SCL.xsd`, a root without `version` → `2003`), `schema-validator.ts` (looks up `context.docs[name]`; missing → failed run naming the file; XSD serialized once per `XMLDocument` via a `WeakMap`; Blob worker, 15 s load / 20 s validate timeouts, worker terminated after each run).
 - `src/validation/schema/generated/engine-assets.ts`: **a copy, not a dependency.** Engine JS and WASM base64 copied once from `xml-schema-validator` at `e2d808e`; embedded because `oscd build` copies no assets and string modules are cross-origin safe. Lazily imported, no generator, updated by hand. `xmlvalidate.js/dist` differs slightly (71917 vs 72289 bytes JS), not investigated.
-- `src/validation/template/`: `template-validator.ts`, `rules.ts` (sync port of `scl-template-validator` @ `d8f09ec`; issues carry the offending element), `nsd.ts` (`loadNsd`), `source-index.ts` (start-tag scan → line/column per element of the validated text; if scan and parse disagree, findings keep no location), `generated/nsd-assets.ts`. **All but `source-index.ts` are replaced by the NSD spec.** Regenerate bundled NSDs with `node scripts/generate-nsd-assets.mjs [path]` (goes away with it).
+- `src/validation/template/`: `template-validator.ts` (takes `{ docs }`; registry → planner → resolver → engine; issues become error findings tagged with their NSD, notes become info findings), `nsd-*.ts` (inference, registry, planner, resolver, engine), `xml-children.ts`, `source-index.ts` (start-tag scan → line/column per element of the validated text; if scan and parse disagree, findings keep no location).
 - `src/validation-actions.ts`, `src/validation-report.ts`: toolbar section and report panel. `src/oscd-editor-source.ts`: orchestration (report opens on findings or failure, closes on clean; stale report kept and flagged; tick hidden when text changes). A "Checks" disclosure next to Validate selects Schema/Templates (default Schema only); findings are merged and tagged `[validatorId]`; failures are listed per validator beside findings; any failure makes the badge read "Validation failed". `src/validation/run-validator.ts` turns a throwing validator into a failed outcome.
 
 ## Support files from `docs` (decided; XSD side done 2026-12-01)
@@ -31,7 +31,7 @@ Distributions load support files into `docs`; plugins never bundle them and only
 - **Q7 Multi-version files.** An SCD can combine parts from different editions under one namespace URI, so one XSD chosen from the root is a simplification and can produce schema errors that are not real defects. Decide: documented limitation, or validate parts against their own edition (NSD side already does this per namespace).
 - **Q8 Mapping manifest (parked).** A distribution-owned XML manifest in `docs` mapping constructed name → doc name, so one file serves several versions. Not needed now (the same `XMLDocument` can be stored under several names).
 - **Q9 Sensible defaults.** Whether to offer default support files (separate optional package loaded by a distribution, or an opt-in loader). Decide after the NSD work.
-- **Open checks:** the raw sources `demo/xsd/` and `demo/nsd/` were removed 2026-12-03 (so they no longer reach `dist/demo`); licence of publishing the flattened XSDs and IEC NSDs in `demo/support` still to clarify; real cross-origin host load of the bundled build (only same-origin verified); worker reuse and cancel; "Errors: N" counts warnings too; optional comparison with `oscd-menu-validate` in the demo; one WebKit flake seen once in "disables Apply after undo".
+- **Open checks:** the raw sources `demo/xsd/` and `demo/nsd/` were removed 2026-12-03 (so they no longer reach `dist/demo`); licence of publishing the flattened XSDs and IEC NSDs in `demo/support` still to clarify; real cross-origin host load of the bundled build (only same-origin verified); worker reuse and cancel; the badge reads "Errors: N" but counts warnings too; optional comparison with `oscd-menu-validate` in the demo.
 - **Not done for the schema slice:** screenshot of badge/report in the demo, and the dev-server demo.
 
 ## Keep the validation logic portable
@@ -53,6 +53,7 @@ Validation is a standalone module inside this plugin (own folder, no Ace, Lit or
 2. Map trustworthy schema locations or template elements to the validated text for navigation; test repeated values, missing attributes, multiline tags; keep findings without a reliable target in the list.
 3. Sorting/filtering, precise range underlines with tooltips; preserve Ace's XML syntax diagnostics; build the source index once per validated text.
 4. Integrate the OCL validator through the same adapter/settings/report path.
+5. Finish v1 with two short, clean docs linked from the README: how the schema validation works, and how the template (NSD) validation works (namespace → NSD → checks, with the LN → types tree from the spec).
 
 ## Resources and traps
 

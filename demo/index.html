@@ -30,10 +30,22 @@
       schemaNames.map(name => load(`support/${name}`)),
     );
 
+    // NSD files are identified by their header, so any name works.
+    const nsdNames = [
+      ...['2007A3', '2007B4', '2007B5', '2007B6'].flatMap(release =>
+        ['7-2', '7-3', '7-4'].map(part => `IEC_61850-${part}_${release}.nsd`),
+      ),
+      'IEC_61850-8-1_2003.snsd',
+      'IEC_61850-8-1_2003A4.snsd',
+    ];
+    const nsds = await Promise.all(nsdNames.map(name => load(`support/${name}`)));
+
     const filename = 'sample.scd';
     oscdShell.docs = {
       ...Object.fromEntries(schemaNames.map((name, i) => [name, schemas[i]])),
+      ...Object.fromEntries(nsdNames.map((name, i) => [name, nsds[i]])),
       [filename]: await load(filename),
+      'sample-mixed-ieds.scd': await load('sample-mixed-ieds.scd'),
     };
     oscdShell.docName = filename;
 

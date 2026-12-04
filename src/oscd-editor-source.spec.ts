@@ -287,7 +287,7 @@ describe('oscd-editor-source', () => {
     const report = () =>
       plugin.shadowRoot!.querySelector('oscd-validation-report');
     const summary = () =>
-      actions().shadowRoot!.querySelector('.status')!.textContent!.trim();
+      actions().shadowRoot!.querySelector('.status')!.textContent!.replace('check_circle', '').trim();
 
     async function validate(text: string) {
       const editor = await waitForEditor();
@@ -342,7 +342,7 @@ describe('oscd-editor-source', () => {
 
     it('shows a tick and no report when the text is valid, until it changes', async () => {
       await validate(validText);
-      await waitUntil(() => summary() === '✓ Valid', 'no success summary', {
+      await waitUntil(() => summary() === 'Valid', 'no success summary', {
         timeout: 6000,
       });
       expect(report()).to.equal(null);
@@ -376,7 +376,7 @@ describe('oscd-editor-source', () => {
       await waitUntil(() => report() === null, 'report did not close', {
         timeout: 6000,
       });
-      expect(summary()).to.equal('✓ Valid');
+      expect(summary()).to.equal('Valid');
     });
 
     it('moves the cursor to the line of a clicked finding', async () => {

@@ -71,8 +71,11 @@ out any that are missing:
 - **Unknown future versions work** without a plugin update, as soon as the
   distribution provides the matching file.
 
-Template validation still uses NSD files bundled with the plugin; moving them
-to `docs` as well is planned.
+**NSD files.** Template validation reads the IEC 61850-7-2/7-3/7-4 `.nsd`
+files and the 8-1 `.snsd` files from `docs` too. Their names do not matter:
+each file is identified by the `id`, `version`, `revision` and `release` in its
+header, and the plugin picks the NSD for each LN's namespace. If a namespace
+has no loaded NSD, the types of its LNs are not checked and the report says so.
 
 ## `<oscd-editor-source>`
 
@@ -109,7 +112,7 @@ The shared configuration uses ESLint Stylistic rather than Prettier.
 ### Testing with Web Test Runner
 
 Integration tests cover document loading and refresh, editing, Apply, invalid XML,
-undo, toolbar actions and editor settings in Chromium, Firefox and WebKit.
+undo, toolbar actions and editor settings in Chromium.
 
 To build and execute a single test run:
 
@@ -147,8 +150,9 @@ npm run start
 This starts the development server for `demo/index.html`. Use
 `npm run start:bundle` to serve the bundled demo instead.
 
-The demo loads the schemas from `demo/support/<prefix>/SCL.xsd` into `docs`,
-as a distribution would. They were flattened from the multi-file IEC schemas
+The demo loads the schemas from `demo/support/<prefix>/SCL.xsd` and the NSD
+files from `demo/support/*.nsd` and `*.snsd` into `docs`, as a distribution
+would. They were flattened from the multi-file IEC schemas
 (CoMPAS layout, `SCL<prefix>/SCL.xsd`, for example from
 `com-pas/compas-scl-xsd`). To regenerate or add a version, put its
 `SCL<prefix>/` folder in a temporary source directory and run:

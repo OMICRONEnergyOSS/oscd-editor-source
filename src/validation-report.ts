@@ -3,7 +3,69 @@ import { property, state } from 'lit/decorators.js';
 import { ScopedElementsMixin } from '@open-wc/scoped-elements/lit-element.js';
 import { OscdTextButton } from '@omicronenergy/oscd-ui/button/OscdTextButton.js';
 
-import type { Finding } from './validation/types.js';
+
+export interface FindingLocation {
+  line: number;
+  column?: number;
+}
+
+export interface Finding {
+  validatorId: string;
+  /** `info` is a note about what was not checked; it is not a defect. */
+  severity: 'error' | 'warning' | 'info';
+  message: string;
+  /** Position reported by the validator; not guaranteed to point at the cause. */
+  location?: FindingLocation;
+  /** The support file the finding was checked against, e.g. an NSD. */
+  source?: { nsd: string; docName: string };
+  /** Original diagnostic, kept for later enrichment and debugging. */
+  raw?: unknown;
+}
+
+/** Errors and warnings; notes (`info`) are shown apart and not counted. */
+export function isProblem(finding: Finding): boolean {
+  return finding.severity !== 'info';
+}
+
+type FindingSource = NonNullable<Finding['source']>;
+
+/** A finding that several namespaces share, with the namespaces it was checked against. */
+export interface MergedFinding {
+  finding: Finding;
+  sources: FindingSource[];
+}
+
+/** Findings that differ only by source become one, keeping every source. */
+export function mergeFindings(findings: Finding[]): MergedFinding[] {
+  const merged = new Map<string, MergedFinding>();
+
+  findings.forEach((finding) => {
+    const { validatorId, severity, message, location } = finding;
+    const key = JSON.stringify([
+      validatorId,
+      severity,
+      message,
+      location?.line,
+      location?.column,
+    ]);
+    const entry = merged.get(key) ?? { finding, sources: [] };
+
+    if (
+      finding.source !== undefined &&
+      !entry.sources.some(source => source.nsd === finding.source?.nsd)
+    ) {
+      entry.sources.push(finding.source);
+    }
+    merged.set(key, entry);
+  });
+
+  return Array.from(merged.values());
+}
+
+const byLocation = (a: MergedFinding, b: MergedFinding): number =>
+  (a.finding.location?.line ?? Infinity) -
+    (b.finding.location?.line ?? Infinity) ||
+  (a.finding.location?.column ?? 0) - (b.finding.location?.column ?? 0);
 
 const MIN_HEIGHT = 96;
 const MIN_SIBLING_HEIGHT = 128;
@@ -16,6 +78,10 @@ export default class ValidationReport extends ScopedElementsMixin(LitElement) {
 
   @property({ attribute: false })
   findings: Finding[] = [];
+
+  /** Section titles by validator ID; also fixes the section order. */
+  @property({ attribute: false })
+  labels: Record<string, string> = {};
 
   /** One reason per validator that could not complete; shown alongside any findings. */
   @property({ attribute: false })
@@ -125,13 +191,56 @@ export default class ValidationReport extends ScopedElementsMixin(LitElement) {
     this.height = Math.min(this.maxHeight, Math.max(MIN_HEIGHT, height));
   }
 
-  private renderFinding(finding: Finding) {
+  private get problems(): MergedFinding[] {
+    return mergeFindings(this.findings.filter(isProblem));
+  }
+
+  private get notes(): Finding[] {
+    return this.findings.filter(finding => !isProblem(finding));
+  }
+
+  /** Problems per validator, in the order of `labels`, each sorted by line. */
+  private get sections(): { id: string; items: MergedFinding[] }[] {
+    const byValidator = new Map<string, MergedFinding[]>();
+
+    this.problems.forEach((item) => {
+      const items = byValidator.get(item.finding.validatorId) ?? [];
+
+      items.push(item);
+      byValidator.set(item.finding.validatorId, items);
+    });
+
+    const known = Object.keys(this.labels);
+    const ids = [
+      ...known.filter(id => byValidator.has(id)),
+      ...Array.from(byValidator.keys()).filter(id => !known.includes(id)),
+    ];
+
+    return ids.map(id => ({
+      id,
+      items: [...(byValidator.get(id) ?? [])].sort(byLocation),
+    }));
+  }
+
+  private renderNamespaces(sources: FindingSource[]) {
+    return sources.map(
+      source => html`<span
+        class="namespace"
+        title="Checked against ${source.nsd} (${source.docName})"
+        >${source.nsd}</span
+      >`,
+    );
+  }
+
+  private renderFinding({ finding, sources }: MergedFinding) {
     const { location } = finding;
+    const message = html`<span class="message"
+      >[${finding.validatorId}] ${finding.message}</span
+    >`;
+
     if (location === undefined) {
       return html`<li class=${finding.severity}>
-        <span class="message"
-          >[${finding.validatorId}] ${finding.message}</span
-        >
+        ${message}${this.renderNamespaces(sources)}
       </li>`;
     }
     return html`<li class=${finding.severity}>
@@ -141,9 +250,7 @@ export default class ValidationReport extends ScopedElementsMixin(LitElement) {
         aria-label="${finding.message} (go to line ${location.line})"
         @click=${() => this.handleSelectFinding(finding)}
       >
-        <span class="message"
-          >[${finding.validatorId}] ${finding.message}</span
-        >
+        ${message}${this.renderNamespaces(sources)}
         <span class="location">line ${location.line}</span>
       </button>
     </li>`;
@@ -155,9 +262,22 @@ export default class ValidationReport extends ScopedElementsMixin(LitElement) {
             ${this.failures.map(failure => html`<li>${failure}</li>`)}
           </ul>`
       : nothing}
-      <ul class="findings">
-        ${this.findings.map(finding => this.renderFinding(finding))}
-      </ul>`;
+      <div class="body">
+        ${this.sections.map(
+          ({ id, items }) => html`<h3>${this.labels[id] ?? id} (${items.length})</h3>
+            <ul class="findings">
+              ${items.map(item => this.renderFinding(item))}
+            </ul>`,
+        )}
+        ${this.notes.length > 0
+          ? html`<h3>Notes (${this.notes.length})</h3>
+              <ul class="findings notes">
+                ${this.notes.map(note =>
+                  this.renderFinding({ finding: note, sources: [] }),
+                )}
+              </ul>`
+          : nothing}
+      </div>`;
   }
 
   render() {
@@ -180,9 +300,9 @@ export default class ValidationReport extends ScopedElementsMixin(LitElement) {
       <section style="height: ${this.shownHeight}px" aria-label="Validation report">
         <header>
           <h2>
-            ${this.failures.length > 0 && this.findings.length === 0
+            ${this.failures.length > 0 && this.problems.length === 0
               ? 'Validation failed'
-              : `Errors: ${this.findings.length}`}
+              : `Errors: ${this.problems.length}`}
           </h2>
           ${this.stale
             ? html`<span class="stale"
@@ -259,11 +379,25 @@ export default class ValidationReport extends ScopedElementsMixin(LitElement) {
       margin-left: auto;
     }
 
-    .findings {
+    .body {
       flex: 1;
+      min-height: 0;
+      overflow: auto;
+    }
+
+    h3 {
+      margin: 0;
+      padding: 6px 16px;
+      background: var(--md-sys-color-surface-container, #f3edf7);
+      border-bottom: 1px solid var(--_border);
+      font: inherit;
+      font-size: 0.8rem;
+      font-weight: 500;
+    }
+
+    .findings {
       margin: 0;
       padding: 0;
-      overflow: auto;
       list-style: none;
     }
 
@@ -307,10 +441,27 @@ export default class ValidationReport extends ScopedElementsMixin(LitElement) {
       border-left: 3px solid #b26a00;
     }
 
+    .findings li.info {
+      border-left: 3px solid var(--_border);
+      opacity: 0.8;
+    }
+
     .message {
       flex: 1;
       min-width: 0;
       overflow-wrap: anywhere;
+    }
+
+    .namespace {
+      flex: none;
+      align-self: flex-start;
+      padding: 0 8px;
+      border-radius: 9999px;
+      background: var(--oscd-validation-namespace-color, var(--md-sys-color-secondary-container, #e8def8));
+      color: var(--md-sys-color-on-secondary-container, #1d192b);
+      font-size: 0.75rem;
+      line-height: 1.25rem;
+      white-space: nowrap;
     }
 
     .location {

@@ -12,7 +12,7 @@ describe('oscd-validation-actions', () => {
       'oscd-outlined-button',
     )!;
   const status = () =>
-    actions.shadowRoot!.querySelector('.status')!.textContent!.trim();
+    actions.shadowRoot!.querySelector('.status')!.textContent!.replace('check_circle', '').trim();
 
   beforeEach(async () => {
     actions = await fixture(html`<oscd-validation-actions></oscd-validation-actions>`);
@@ -38,7 +38,11 @@ describe('oscd-validation-actions', () => {
 
     actions.summary = 'clean';
     await actions.updateComplete;
-    expect(status()).to.equal('✓ Valid');
+    expect(status()).to.equal('Valid');
+
+    actions.noteCount = 2;
+    await actions.updateComplete;
+    expect(status()).to.equal('Valid · 2 notes');
 
     actions.summary = 'findings';
     actions.findingCount = 3;

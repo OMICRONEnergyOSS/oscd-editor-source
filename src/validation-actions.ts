@@ -5,6 +5,7 @@ import { OscdOutlinedButton } from '@omicronenergy/oscd-ui/button/OscdOutlinedBu
 import { OscdOutlinedIconButton } from '@omicronenergy/oscd-ui/iconbutton/OscdOutlinedIconButton.js';
 import { OscdTextButton } from '@omicronenergy/oscd-ui/button/OscdTextButton.js';
 import { OscdCheckbox } from '@omicronenergy/oscd-ui/checkbox/OscdCheckbox.js';
+import { OscdIcon } from '@omicronenergy/oscd-ui/icon/OscdIcon.js';
 import { OscdCircularProgress } from '@omicronenergy/oscd-ui/progress/OscdCircularProgress.js';
 
 export interface ValidatorOption {
@@ -21,6 +22,7 @@ export default class ValidationActions extends ScopedElementsMixin(LitElement) {
     'oscd-text-button': OscdTextButton,
     'oscd-circular-progress': OscdCircularProgress,
     'oscd-checkbox': OscdCheckbox,
+    'oscd-icon': OscdIcon,
   };
 
   /** Validators the user can choose from. */
@@ -43,6 +45,10 @@ export default class ValidationActions extends ScopedElementsMixin(LitElement) {
 
   @property({ type: Number })
   findingCount = 0;
+
+  /** Info notes of the latest run; when valid, they stay reachable. */
+  @property({ type: Number })
+  noteCount = 0;
 
   @state()
   private menuOpen = false;
@@ -122,7 +128,17 @@ export default class ValidationActions extends ScopedElementsMixin(LitElement) {
   private renderSummary() {
     switch (this.summary) {
       case 'clean':
-        return html`<span class="summary clean">✓ Valid</span>`;
+        return this.noteCount > 0
+          ? html`<oscd-text-button
+              class="summary clean"
+              @click=${this.handleToggleReport}
+            >
+              <oscd-icon slot="icon">check_circle</oscd-icon>
+              ${`Valid · ${this.noteCount} ${this.noteCount === 1 ? 'note' : 'notes'}`}
+            </oscd-text-button>`
+          : html`<span class="summary clean"
+              ><oscd-icon>check_circle</oscd-icon>Valid</span
+            >`;
       case 'findings':
         return html`<oscd-text-button
           class="summary error"
@@ -270,6 +286,19 @@ export default class ValidationActions extends ScopedElementsMixin(LitElement) {
 
     .clean {
       color: var(--_success);
+    }
+
+    span.clean {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    oscd-text-button.clean {
+      --md-text-button-label-text-color: var(--_success);
+      --md-text-button-hover-label-text-color: var(--_success);
+      --md-text-button-focus-label-text-color: var(--_success);
+      --md-text-button-pressed-label-text-color: var(--_success);
     }
 
     .error {

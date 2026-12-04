@@ -8,7 +8,7 @@ import { OscdAceEditor } from '@omicronenergy/oscd-ui/ace-editor/OscdAceEditor.j
 import { OscdWarnDialog } from '@omicronenergy/oscd-ui/dialog/warning/OscdWarnDialog.js';
 
 import ValidationActions from './validation-actions.js';
-import ValidationReport from './validation-report.js';
+import ValidationReport, { isProblem, mergeFindings } from './validation-report.js';
 import { runValidator } from './validation/run-validator.js';
 import {
   SCHEMA_VALIDATOR_ID,
@@ -25,7 +25,7 @@ import type {
   ValidatorOption,
 } from './validation-actions.js';
 import type { Validate } from './validation/run-validator.js';
-import type { Finding } from './validation/types.js';
+import type { Finding } from './validation-report.js';
 
 interface ValidationRun {
   /** Editor text the outcomes belong to. */
@@ -119,6 +119,17 @@ export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
     this.id ||= 'oscd-editor-source';
   }
 
+  protected async firstUpdated(): Promise<void> {
+    // oscd-ui scrolls the toolbar controls and a classic scrollbar makes them taller than our actions, so the two rows no longer line up.
+    await this.oscdAceEditor.updateComplete;
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync('.toolbar-controls { scrollbar-width: none; }');
+    const root = this.oscdAceEditor.shadowRoot;
+    if (root !== null) {
+      root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+    }
+  }
+
   protected willUpdate(changedProps: PropertyValueMap<OscdEditorSource>): void {
     if (
       changedProps.has('doc') ||
@@ -174,8 +185,8 @@ export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
       }
     });
     this.lastRun = run;
-    // Findings and failures need attention; a clean run clears the panel.
-    this.reportOpen = run.failures.length > 0 || run.findings.length > 0;
+    // Problems and failures need attention; notes alone do not open the panel.
+    this.reportOpen = run.failures.length > 0 || run.findings.some(isProblem);
   }
 
   private handleValidatorsChange(e: CustomEvent<string[]>): void {
@@ -252,11 +263,17 @@ export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
     if (run.failures.length > 0) {
       return 'failed';
     }
-    if (run.findings.length > 0) {
+    if (run.findings.some(isProblem)) {
       return 'findings';
     }
     // A clean result only describes the text that was validated.
     return this.lastRun?.text === this.xmlText ? 'clean' : undefined;
+  }
+
+  private get validatorLabels(): Record<string, string> {
+    return Object.fromEntries(
+      VALIDATORS.map(validator => [validator.id, validator.label]),
+    );
   }
 
   private renderReport() {
@@ -266,6 +283,7 @@ export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
     }
     return html`<oscd-validation-report
       .findings=${run.findings}
+      .labels=${this.validatorLabels}
       .failures=${run.failures}
       .stale=${this.lastRun?.text !== this.xmlText}
       @close=${this.handleCloseReport}
@@ -285,7 +303,8 @@ export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
             .running=${this.validating}
             .disabled=${this.xmlText === ''}
             .summary=${this.validationSummary}
-            .findingCount=${this.lastRun?.findings.length ?? 0}
+            .findingCount=${mergeFindings(this.lastRun?.findings.filter(isProblem) ?? []).length}
+            .noteCount=${this.lastRun?.findings.filter(finding => !isProblem(finding)).length ?? 0}
             .validators=${VALIDATORS}
             .selected=${this.selectedValidators}
             @validators-change=${this.handleValidatorsChange}

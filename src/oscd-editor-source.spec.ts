@@ -5,6 +5,7 @@ import { isInsert, isRemove } from '@openscd/oscd-api/utils.js';
 import OscdEditorSource from './oscd-editor-source.js';
 
 import type { EditEventV2 } from '@openscd/oscd-api';
+import type ValidationReport from './validation-report.js';
 
 customElements.define('oscd-editor-source', OscdEditorSource);
 
@@ -443,7 +444,7 @@ describe('oscd-editor-source', () => {
     const actions = () =>
       plugin.shadowRoot!.querySelector('oscd-validation-actions')!;
     const report = () =>
-      plugin.shadowRoot!.querySelector('oscd-validation-report');
+      plugin.shadowRoot!.querySelector<ValidationReport>('oscd-validation-report');
     const summary = () =>
       actions().shadowRoot!.querySelector('.status')!.textContent!.replace('check_circle', '').trim();
 
@@ -554,6 +555,128 @@ describe('oscd-editor-source', () => {
 
       const editor = await waitForEditor();
       expect(editor.getCursorPosition().row).to.equal(line - 1);
+    });
+
+    it('keeps report gutter annotations after edits and preserves updating Ace diagnostics', async () => {
+      const editor = await waitForEditor();
+      const multiline = invalidText.replace('><Header/>', '>\n<Header/>\n');
+      await validate(multiline);
+      await waitUntil(() => report() !== null, 'no report opened', {
+        timeout: 6000,
+      });
+      await plugin.updateComplete;
+
+      const annotations = editor.session.getAnnotations();
+      const schemaAnnotations = annotations.filter(item =>
+        item.text.startsWith('Schema: '),
+      );
+      expect(schemaAnnotations.length).to.be.greaterThan(0);
+      expect(schemaAnnotations[0]).to.include({ row: 1, type: 'error' });
+      await waitUntil(
+        () =>
+          Array.from(editor.container.querySelectorAll('.ace_gutter-cell')).some(
+            cell => cell.textContent === '2' && cell.classList.contains('ace_error'),
+          ),
+        'report finding did not render an error icon in the gutter',
+      );
+
+      const nativeDiagnostic = {
+        row: 0,
+        column: 0,
+        type: 'warning',
+        text: 'Native XML diagnostic',
+      };
+      // Simulate the asynchronous XML worker replacing the entire annotation list.
+      editor.session.setAnnotations([nativeDiagnostic]);
+      expect(editor.session.getAnnotations()).to.deep.equal([
+        nativeDiagnostic,
+        ...schemaAnnotations,
+      ]);
+      editor.session.setAnnotations([nativeDiagnostic]);
+      expect(editor.session.getAnnotations()).to.have.length(
+        schemaAnnotations.length + 1,
+      );
+
+      editor.insert(' ');
+      const staleAnnotations = schemaAnnotations.map(item => ({
+        ...item,
+        text: `Out of date: ${item.text}`,
+      }));
+      expect(editor.session.getAnnotations()).to.deep.equal([
+        nativeDiagnostic,
+        ...staleAnnotations,
+      ]);
+      await waitUntil(() => report()!.stale);
+      editor.session.setAnnotations([nativeDiagnostic]);
+      expect(editor.session.getAnnotations()).to.deep.equal([
+        nativeDiagnostic,
+        ...staleAnnotations,
+      ]);
+
+      await validate(validText);
+      await waitUntil(() => summary() === 'Valid', 'no success summary', {
+        timeout: 6000,
+      });
+      expect(
+        editor.session.getAnnotations().some(item => item.text.includes('Schema: ')),
+      ).to.equal(false);
+    });
+
+    it('labels results as out of date when text changes during validation', async () => {
+      await validate(invalidText);
+      const editor = await waitForEditor();
+      editor.setValue(validText, -1);
+      await waitUntil(() => report() !== null, 'no stale report opened', {
+        timeout: 6000,
+      });
+      await plugin.updateComplete;
+
+      expect(report()!.stale).to.equal(true);
+      expect(
+        editor.session.getAnnotations().some(item =>
+          item.text.startsWith('Out of date: Schema: '),
+        ),
+      ).to.equal(true);
+    });
+
+    it('clears report markers when switching documents, even with identical text', async () => {
+      await validate(invalidText);
+      await waitUntil(() => report() !== null, 'no report opened', {
+        timeout: 6000,
+      });
+      await plugin.updateComplete;
+      const editor = await waitForEditor();
+      expect(editor.session.getAnnotations().length).to.be.greaterThan(0);
+
+      plugin.doc = new DOMParser().parseFromString(invalidText, 'application/xml');
+      plugin.docName = 'another.scd';
+      await plugin.updateComplete;
+      editor.session.setAnnotations([]);
+      expect(editor.session.getAnnotations()).to.deep.equal([]);
+    });
+
+    it('removes report annotations on disconnect and restores them on reconnect', async () => {
+      await validate(invalidText);
+      await waitUntil(() => report() !== null, 'no report opened', {
+        timeout: 6000,
+      });
+      await plugin.updateComplete;
+      const editor = await waitForEditor();
+      const parent = plugin.parentElement!;
+      const annotations = editor.session.getAnnotations().filter(item =>
+        item.text.startsWith('Schema: '),
+      );
+      expect(annotations.length).to.be.greaterThan(0);
+
+      plugin.remove();
+      expect(editor.session.getAnnotations()).to.not.deep.include(annotations[0]);
+      parent.append(plugin);
+      await waitUntil(
+        () => editor.session.getAnnotations().some(item => item.text.startsWith('Schema: ')),
+        'report annotations were not restored',
+      );
+      editor.session.setAnnotations([]);
+      expect(editor.session.getAnnotations()).to.have.length(annotations.length);
     });
 
     it('reports a version without a loaded schema as a failed run', async () => {

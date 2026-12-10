@@ -21,6 +21,7 @@ import {
 } from './validation/template/template-validator.js';
 
 import type { EditV2, Transactor } from '@openscd/oscd-api';
+import type { AceGlobal } from '@omicronenergy/oscd-ui/ace-editor/OscdAceEditor.js';
 import type {
   ValidationSummary,
   ValidatorOption,
@@ -31,6 +32,7 @@ import type { Finding } from './validation-report.js';
 interface ValidationRun {
   /** Editor text the outcomes belong to. */
   text: string;
+  documentGeneration: number;
   findings: Finding[];
   /** Reasons of validators that could not complete, kept apart from findings. */
   failures: string[];
@@ -122,6 +124,12 @@ export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
 
   private initialXmlText = '';
 
+  private documentGeneration = 0;
+
+  private annotationSession?: AceGlobal.Ace.EditSession;
+
+  private reportAnnotations: AceGlobal.Ace.Annotation[] = [];
+
   constructor() {
     super();
     // localstorage keys its entries by host id.
@@ -140,6 +148,9 @@ export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
   }
 
   protected willUpdate(changedProps: PropertyValueMap<OscdEditorSource>): void {
+    if (changedProps.has('doc') || changedProps.has('docName')) {
+      this.documentGeneration += 1;
+    }
     if (
       changedProps.has('doc') ||
       changedProps.has('docName') ||
@@ -153,6 +164,54 @@ export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
       this.dirty = false;
     }
   }
+
+  protected updated(changedProps: Map<PropertyKey, unknown>): void {
+    if (
+      changedProps.has('xmlText') ||
+      changedProps.has('lastRun') ||
+      changedProps.has('doc') ||
+      changedProps.has('docName')
+    ) {
+      this.updateReportAnnotations();
+    }
+  }
+
+  disconnectedCallback(): void {
+    this.annotationSession?.off('changeAnnotation', this.handleAnnotationsChange);
+    this.annotationSession?.off('change', this.handleEditorTextChange);
+    this.setReportAnnotations([]);
+    this.annotationSession = undefined;
+    super.disconnectedCallback();
+  }
+
+  private handleEditorReady(): void {
+    const session = this.oscdAceEditor.editor?.session;
+    if (session === undefined || session === this.annotationSession) {
+      return;
+    }
+    this.annotationSession = session;
+    session.on('changeAnnotation', this.handleAnnotationsChange);
+    session.on('change', this.handleEditorTextChange);
+    this.updateReportAnnotations();
+  }
+
+  private handleAnnotationsChange = (): void => {
+    const session = this.annotationSession;
+    if (session === undefined || this.reportAnnotations.length === 0) {
+      return;
+    }
+    const annotations = session.getAnnotations();
+    const present = new Set(annotations);
+    // Ace's XML worker replaces annotations; restore ours without duplicating them.
+    const missing = this.reportAnnotations.filter(item => !present.has(item));
+    if (missing.length > 0) {
+      session.setAnnotations([...annotations, ...missing]);
+    }
+  };
+
+  private handleEditorTextChange = (): void => {
+    this.updateReportAnnotations(true);
+  };
 
   private handleAceChange(e: CustomEvent<string>): void {
     if (typeof e.detail !== 'string') {
@@ -168,6 +227,12 @@ export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
     }
 
     const text = this.xmlText;
+    const run: ValidationRun = {
+      text,
+      documentGeneration: this.documentGeneration,
+      findings: [],
+      failures: [],
+    };
     const context = { docs: this.docs ?? {} };
     this.validating = true;
     // Let the busy state paint before validators that work synchronously.
@@ -185,7 +250,6 @@ export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
     );
     this.validating = false;
 
-    const run: ValidationRun = { text, findings: [], failures: [] };
     outcomes.forEach(({ label, outcome }) => {
       if (outcome.status === 'failed') {
         run.failures.push(`${label}: ${outcome.reason}`);
@@ -224,6 +288,52 @@ export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
     }
     editor.gotoLine(location.line, Math.max(0, (location.column ?? 1) - 1), true);
     editor.focus();
+  }
+
+  private updateReportAnnotations(textChanged = false): void {
+    const run = this.lastRun;
+    const labels = this.validatorLabels;
+    const stale =
+      textChanged ||
+      run?.text !== this.xmlText ||
+      run?.text !== this.annotationSession?.getValue();
+    const findings =
+      run !== undefined &&
+      run.documentGeneration === this.documentGeneration
+        ? mergeFindings(run.findings.filter(isProblem))
+        : [];
+    this.setReportAnnotations(
+      findings.flatMap(({ finding }) => {
+        const { location, severity, message, validatorId } = finding;
+        return location === undefined
+          ? []
+          : [{
+            row: location.line - 1,
+            column: Math.max(0, (location.column ?? 1) - 1),
+            type: severity,
+            text: `${stale ? 'Out of date: ' : ''}${labels[validatorId] ?? validatorId}: ${message}`,
+          }];
+      }),
+    );
+  }
+
+  private setReportAnnotations(annotations: AceGlobal.Ace.Annotation[]): void {
+    const session = this.annotationSession;
+    const previous = new Set(this.reportAnnotations);
+    this.reportAnnotations = annotations;
+    if (session !== undefined) {
+      const current = session.getAnnotations();
+      const combined = [
+        ...current.filter(item => !previous.has(item)),
+        ...annotations,
+      ];
+      if (
+        combined.length !== current.length ||
+        combined.some((item, index) => item !== current[index])
+      ) {
+        session.setAnnotations(combined);
+      }
+    }
   }
 
   private parseXml(text: string): XMLDocument | undefined {
@@ -331,6 +441,7 @@ export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
       <oscd-ace-editor
         .value=${this.xmlText}
         .toolbar=${true}
+        @ready=${this.handleEditorReady}
         @change=${this.handleAceChange}
       >
         <div slot="toolbar-actions" class="toolbar-actions">

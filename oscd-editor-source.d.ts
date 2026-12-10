@@ -33,9 +33,17 @@ export default class OscdEditorSource extends OscdEditorSource_base {
     oscdAceEditor: OscdAceEditor;
     warnDialog: OscdWarnDialog;
     private initialXmlText;
+    private documentGeneration;
+    private annotationSession?;
+    private reportAnnotations;
     constructor();
     protected firstUpdated(): Promise<void>;
     protected willUpdate(changedProps: PropertyValueMap<OscdEditorSource>): void;
+    protected updated(changedProps: Map<PropertyKey, unknown>): void;
+    disconnectedCallback(): void;
+    private handleEditorReady;
+    private handleAnnotationsChange;
+    private handleEditorTextChange;
     private handleAceChange;
     private handleValidate;
     private handleValidatorsChange;
@@ -43,6 +51,8 @@ export default class OscdEditorSource extends OscdEditorSource_base {
     private handleToggleReport;
     private handleCloseReport;
     private handleSelectFinding;
+    private updateReportAnnotations;
+    private setReportAnnotations;
     private parseXml;
     applyChanges(): void;
     private get validationSummary();

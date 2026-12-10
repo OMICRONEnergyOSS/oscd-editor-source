@@ -68,7 +68,7 @@ Object.getOwnPropertyDescriptor(X,Y);Z&&Object.defineProperty(W,Y,Z);}else W[Y]=
     };
     oscdShell.docName = filename;
 
-    const { plugins } = await import('./plugins-BpCpsNue.js');
+    const { plugins } = await import('./plugins-zy5A-yVy.js');
     oscdShell.plugins = plugins;
   })();
 //# sourceMappingURL=inline-module-5f723c749dbbc1a504df43d6ff3ea4f1.js.map

@@ -33447,6 +33447,24 @@ class OscdEditorSource extends ScopedElementsMixin(i$3) {
         this.formatOnApply = false;
         this.reportOpen = false;
         this.initialXmlText = '';
+        this.documentGeneration = 0;
+        this.reportAnnotations = [];
+        this.handleAnnotationsChange = () => {
+            const session = this.annotationSession;
+            if (session === undefined || this.reportAnnotations.length === 0) {
+                return;
+            }
+            const annotations = session.getAnnotations();
+            const present = new Set(annotations);
+            // Ace's XML worker replaces annotations; restore ours without duplicating them.
+            const missing = this.reportAnnotations.filter(item => !present.has(item));
+            if (missing.length > 0) {
+                session.setAnnotations([...annotations, ...missing]);
+            }
+        };
+        this.handleEditorTextChange = () => {
+            this.updateReportAnnotations(true);
+        };
         // localstorage keys its entries by host id.
         this.id ||= 'oscd-editor-source';
     }
@@ -33461,6 +33479,9 @@ class OscdEditorSource extends ScopedElementsMixin(i$3) {
         }
     }
     willUpdate(changedProps) {
+        if (changedProps.has('doc') || changedProps.has('docName')) {
+            this.documentGeneration += 1;
+        }
         if (changedProps.has('doc') ||
             changedProps.has('docName') ||
             changedProps.has('docVersion') ||
@@ -33471,6 +33492,31 @@ class OscdEditorSource extends ScopedElementsMixin(i$3) {
             this.initialXmlText = this.xmlText;
             this.dirty = false;
         }
+    }
+    updated(changedProps) {
+        if (changedProps.has('xmlText') ||
+            changedProps.has('lastRun') ||
+            changedProps.has('doc') ||
+            changedProps.has('docName')) {
+            this.updateReportAnnotations();
+        }
+    }
+    disconnectedCallback() {
+        this.annotationSession?.off('changeAnnotation', this.handleAnnotationsChange);
+        this.annotationSession?.off('change', this.handleEditorTextChange);
+        this.setReportAnnotations([]);
+        this.annotationSession = undefined;
+        super.disconnectedCallback();
+    }
+    handleEditorReady() {
+        const session = this.oscdAceEditor.editor?.session;
+        if (session === undefined || session === this.annotationSession) {
+            return;
+        }
+        this.annotationSession = session;
+        session.on('changeAnnotation', this.handleAnnotationsChange);
+        session.on('change', this.handleEditorTextChange);
+        this.updateReportAnnotations();
     }
     handleAceChange(e) {
         if (typeof e.detail !== 'string') {
@@ -33484,6 +33530,12 @@ class OscdEditorSource extends ScopedElementsMixin(i$3) {
             return;
         }
         const text = this.xmlText;
+        const run = {
+            text,
+            documentGeneration: this.documentGeneration,
+            findings: [],
+            failures: [],
+        };
         const context = { docs: this.docs ?? {} };
         this.validating = true;
         // Let the busy state paint before validators that work synchronously.
@@ -33496,7 +33548,6 @@ class OscdEditorSource extends ScopedElementsMixin(i$3) {
             outcome: await runValidator(validator.run, text, context),
         })));
         this.validating = false;
-        const run = { text, findings: [], failures: [] };
         outcomes.forEach(({ label, outcome }) => {
             if (outcome.status === 'failed') {
                 run.failures.push(`${label}: ${outcome.reason}`);
@@ -33531,6 +33582,44 @@ class OscdEditorSource extends ScopedElementsMixin(i$3) {
         }
         editor.gotoLine(location.line, Math.max(0, (location.column ?? 1) - 1), true);
         editor.focus();
+    }
+    updateReportAnnotations(textChanged = false) {
+        const run = this.lastRun;
+        const labels = this.validatorLabels;
+        const stale = textChanged ||
+            run?.text !== this.xmlText ||
+            run?.text !== this.annotationSession?.getValue();
+        const findings = run !== undefined &&
+            run.documentGeneration === this.documentGeneration
+            ? mergeFindings(run.findings.filter(isProblem))
+            : [];
+        this.setReportAnnotations(findings.flatMap(({ finding }) => {
+            const { location, severity, message, validatorId } = finding;
+            return location === undefined
+                ? []
+                : [{
+                        row: location.line - 1,
+                        column: Math.max(0, (location.column ?? 1) - 1),
+                        type: severity,
+                        text: `${stale ? 'Out of date: ' : ''}${labels[validatorId] ?? validatorId}: ${message}`,
+                    }];
+        }));
+    }
+    setReportAnnotations(annotations) {
+        const session = this.annotationSession;
+        const previous = new Set(this.reportAnnotations);
+        this.reportAnnotations = annotations;
+        if (session !== undefined) {
+            const current = session.getAnnotations();
+            const combined = [
+                ...current.filter(item => !previous.has(item)),
+                ...annotations,
+            ];
+            if (combined.length !== current.length ||
+                combined.some((item, index) => item !== current[index])) {
+                session.setAnnotations(combined);
+            }
+        }
     }
     parseXml(text) {
         const parser = new DOMParser();
@@ -33621,6 +33710,7 @@ class OscdEditorSource extends ScopedElementsMixin(i$3) {
       <oscd-ace-editor
         .value=${this.xmlText}
         .toolbar=${true}
+        @ready=${this.handleEditorReady}
         @change=${this.handleAceChange}
       >
         <div slot="toolbar-actions" class="toolbar-actions">
@@ -33784,4 +33874,4 @@ const plugins = {
 };
 
 export { plugins };
-//# sourceMappingURL=plugins-BpCpsNue.js.map
+//# sourceMappingURL=plugins-zy5A-yVy.js.map

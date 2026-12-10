@@ -1,5 +1,6 @@
 import { LitElement, type PropertyValueMap } from 'lit';
-import { OscdFilledButton } from '@omicronenergy/oscd-ui/button/OscdFilledButton.js';
+import { OscdFilledSplitButton } from '@omicronenergy/oscd-ui/split-button/OscdFilledSplitButton.js';
+import { OscdMenuCheckboxItem } from '@omicronenergy/oscd-ui/menu/OscdMenuCheckboxItem.js';
 import { OscdAceEditor } from '@omicronenergy/oscd-ui/ace-editor/OscdAceEditor.js';
 import { OscdWarnDialog } from '@omicronenergy/oscd-ui/dialog/warning/OscdWarnDialog.js';
 import ValidationActions from './validation-actions.js';
@@ -9,7 +10,8 @@ declare const OscdEditorSource_base: typeof LitElement & import("@open-wc/dedupe
 export default class OscdEditorSource extends OscdEditorSource_base {
     static scopedElements: {
         'oscd-ace-editor': typeof OscdAceEditor;
-        'oscd-filled-button': typeof OscdFilledButton;
+        'oscd-filled-split-button': typeof OscdFilledSplitButton;
+        'oscd-menu-checkbox-item': typeof OscdMenuCheckboxItem;
         'oscd-warn-dialog': typeof OscdWarnDialog;
         'oscd-validation-actions': typeof ValidationActions;
         'oscd-validation-report': typeof ValidationReport;
@@ -26,6 +28,7 @@ export default class OscdEditorSource extends OscdEditorSource_base {
     private validating;
     private lastRun?;
     private selectedValidators;
+    private formatOnApply;
     private reportOpen;
     oscdAceEditor: OscdAceEditor;
     warnDialog: OscdWarnDialog;
@@ -36,9 +39,11 @@ export default class OscdEditorSource extends OscdEditorSource_base {
     private handleAceChange;
     private handleValidate;
     private handleValidatorsChange;
+    private handleFormatOnApplyChange;
     private handleToggleReport;
     private handleCloseReport;
     private handleSelectFinding;
+    private parseXml;
     applyChanges(): void;
     private get validationSummary();
     private get validatorLabels();

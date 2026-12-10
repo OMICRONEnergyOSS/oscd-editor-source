@@ -1,8 +1,8 @@
-import { LitElement, type PropertyValues } from 'lit';
+import { LitElement } from 'lit';
 import { OscdOutlinedButton } from '@omicronenergy/oscd-ui/button/OscdOutlinedButton.js';
-import { OscdOutlinedIconButton } from '@omicronenergy/oscd-ui/iconbutton/OscdOutlinedIconButton.js';
+import { OscdOutlinedSplitButton } from '@omicronenergy/oscd-ui/split-button/OscdOutlinedSplitButton.js';
+import { OscdMenuCheckboxItem } from '@omicronenergy/oscd-ui/menu/OscdMenuCheckboxItem.js';
 import { OscdTextButton } from '@omicronenergy/oscd-ui/button/OscdTextButton.js';
-import { OscdCheckbox } from '@omicronenergy/oscd-ui/checkbox/OscdCheckbox.js';
 import { OscdIcon } from '@omicronenergy/oscd-ui/icon/OscdIcon.js';
 import { OscdCircularProgress } from '@omicronenergy/oscd-ui/progress/OscdCircularProgress.js';
 export interface ValidatorOption {
@@ -14,10 +14,10 @@ declare const ValidationActions_base: typeof LitElement & import("@open-wc/dedup
 export default class ValidationActions extends ValidationActions_base {
     static scopedElements: {
         'oscd-outlined-button': typeof OscdOutlinedButton;
-        'oscd-outlined-icon-button': typeof OscdOutlinedIconButton;
+        'oscd-outlined-split-button': typeof OscdOutlinedSplitButton;
+        'oscd-menu-checkbox-item': typeof OscdMenuCheckboxItem;
         'oscd-text-button': typeof OscdTextButton;
         'oscd-circular-progress': typeof OscdCircularProgress;
-        'oscd-checkbox': typeof OscdCheckbox;
         'oscd-icon': typeof OscdIcon;
     };
     /** Validators the user can choose from. */
@@ -31,20 +31,11 @@ export default class ValidationActions extends ValidationActions_base {
     findingCount: number;
     /** Info notes of the latest run; when valid, they stay reachable. */
     noteCount: number;
-    private menuOpen;
-    private trigger?;
-    private firstCheck?;
-    connectedCallback(): void;
-    protected updated(changedProps: PropertyValues): Promise<void>;
-    disconnectedCallback(): void;
     private handleValidate;
-    private readonly handleOutsideClick;
-    private handleKeydown;
-    private handleToggleMenu;
     private handleSelectionChange;
     private handleToggleReport;
     private renderSummary;
-    private renderChecksMenu;
+    private renderButtonContent;
     render(): import("lit-html").TemplateResult<1>;
     static styles: import("lit").CSSResult;
 }

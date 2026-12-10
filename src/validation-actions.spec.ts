@@ -1,6 +1,11 @@
 import { expect, fixture, html, oneEvent, waitUntil } from '@open-wc/testing';
+import { sendKeys } from '@web/test-runner-commands';
 
 import ValidationActions from './validation-actions.js';
+
+import type { OscdOutlinedSplitButton } from '@omicronenergy/oscd-ui/split-button/OscdOutlinedSplitButton.js';
+import type { OscdMenu } from '@omicronenergy/oscd-ui/menu/OscdMenu.js';
+import type { OscdMenuCheckboxItem } from '@omicronenergy/oscd-ui/menu/OscdMenuCheckboxItem.js';
 
 customElements.define('oscd-validation-actions', ValidationActions);
 
@@ -30,7 +35,7 @@ describe('oscd-validation-actions', () => {
 
     expect(button().disabled).to.equal(true);
     expect(button().getAttribute('aria-busy')).to.equal('true');
-    expect(button().querySelector('oscd-circular-progress')).to.not.equal(null);
+    expect(button().querySelector('oscd-circular-progress') !== null).to.equal(true);
   });
 
   it('summarizes the latest run', async () => {
@@ -65,6 +70,12 @@ describe('oscd-validation-actions', () => {
   });
 
   describe('validator selection', () => {
+    let split: OscdOutlinedSplitButton;
+    let menu: OscdMenu;
+    let primary: HTMLElement & { disabled: boolean };
+    let trigger: HTMLElement & { disabled: boolean };
+    let items: NodeListOf<OscdMenuCheckboxItem>;
+
     beforeEach(async () => {
       actions.validators = [
         { id: 'schema', label: 'Schema' },
@@ -72,61 +83,114 @@ describe('oscd-validation-actions', () => {
       ];
       actions.selected = ['schema'];
       await actions.updateComplete;
+      split = actions.shadowRoot!.querySelector('oscd-outlined-split-button')!;
+      await split.updateComplete;
+      menu = split.shadowRoot!.querySelector('oscd-menu')!;
+      primary = split.shadowRoot!.querySelector('split-primary-button')!;
+      trigger = split.shadowRoot!.querySelector('split-menu-button')!;
+      items = split.querySelectorAll('oscd-menu-checkbox-item');
+      await Promise.all([
+        menu.updateComplete,
+        ...Array.from(items, item => item.updateComplete),
+      ]);
+      menu.quick = true;
     });
 
     const openMenu = async () => {
-      actions.shadowRoot!.querySelector<HTMLElement>('.trigger')!.click();
-      await actions.updateComplete;
+      trigger.focus();
+      await sendKeys({ press: 'Space' });
+      await waitUntil(
+        () => menu.open && items[0].shadowRoot!.activeElement !== null,
+        'focus did not move into the validator menu',
+      );
     };
 
-    it('shows the checks only while the menu is open', async () => {
-      expect(actions.shadowRoot!.querySelector('oscd-checkbox')).to.equal(null);
-
+    it('projects named, checked menu items without requesting validation', async () => {
+      let requests = 0;
+      actions.addEventListener('validate', () => {
+        requests += 1;
+      });
+      expect(menu.open).to.equal(false);
       await openMenu();
-      expect(actions.shadowRoot!.querySelectorAll('oscd-checkbox').length).to.equal(2);
-
-      await openMenu();
-      expect(actions.shadowRoot!.querySelector('oscd-checkbox')).to.equal(null);
+      expect(menu.items.length).to.equal(2);
+      expect(items[0].textContent!.trim()).to.equal('Schema');
+      expect(items[1].textContent!.trim()).to.equal('Templates');
+      expect(items[0].checked).to.equal(true);
+      expect(items[1].checked).to.equal(false);
+      expect(trigger.getAttribute('aria-label')).to.equal('Choose validators');
+      expect(requests).to.equal(0);
     });
 
-    it('emits the new selection when a check is toggled', async () => {
+    it('requests validation from the split primary and closes the menu', async () => {
       await openMenu();
-      const boxes = actions.shadowRoot!.querySelectorAll<
-        HTMLElement & { checked: boolean }
-      >('oscd-checkbox');
-      boxes[1].checked = true;
-      setTimeout(() => boxes[1].dispatchEvent(new Event('change')));
+      const request = oneEvent(actions, 'validate');
+      primary.click();
+      await request;
+      expect(menu.open).to.equal(false);
+    });
 
-      const event = await oneEvent(actions, 'validators-change');
-
+    it('emits ordered selections while keeping the menu open', async () => {
+      await openMenu();
+      const changed = oneEvent(actions, 'validators-change');
+      items[1].click();
+      const event = await changed;
       expect(event.detail).to.deep.equal(['schema', 'template']);
+      expect(menu.open).to.equal(true);
+
+      actions.selected = event.detail;
+      await actions.updateComplete;
+      const removed = oneEvent(actions, 'validators-change');
+      items[0].click();
+      expect((await removed).detail).to.deep.equal(['template']);
+      expect(menu.open).to.equal(true);
     });
 
-    it('disables Validate when no check is selected', async () => {
+    it('keeps choices reachable when no check is selected', async () => {
       actions.selected = [];
       await actions.updateComplete;
+      await split.updateComplete;
 
-      expect(button().disabled).to.equal(true);
+      expect(primary.disabled).to.equal(true);
+      expect(trigger.disabled).to.equal(false);
+      await openMenu();
+      const changed = oneEvent(actions, 'validators-change');
+      await sendKeys({ press: 'Space' });
+      expect((await changed).detail).to.deep.equal(['schema']);
     });
 
-    it('moves focus into the checks on open and back to the trigger on Escape', async () => {
-      await openMenu();
-      const boxes = actions.shadowRoot!.querySelectorAll('oscd-checkbox');
-      await waitUntil(
-        () => actions.shadowRoot!.activeElement === boxes[0],
-        'focus did not move into the checks',
-      );
-
-      boxes[0].dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }),
-      );
+    it('keeps choices reachable when the primary is externally disabled', async () => {
+      actions.disabled = true;
       await actions.updateComplete;
+      await split.updateComplete;
+      expect(primary.disabled).to.equal(true);
+      expect(trigger.disabled).to.equal(false);
+      await openMenu();
+      expect(menu.open).to.equal(true);
+    });
 
-      expect(actions.shadowRoot!.querySelectorAll('oscd-checkbox').length).to.equal(0);
+    it('disables both halves and forwards the progress icon while running', async () => {
+      await openMenu();
+      actions.running = true;
+      await actions.updateComplete;
+      await split.updateComplete;
+      await waitUntil(() => !menu.open);
+      expect(primary.disabled).to.equal(true);
+      expect(trigger.disabled).to.equal(true);
+      expect(split.getAttribute('aria-busy')).to.equal('true');
+      const iconSlot = primary.querySelector<HTMLSlotElement>('slot[name="icon"]')!;
       expect(
-        actions.shadowRoot!.activeElement ===
-          actions.shadowRoot!.querySelector('.trigger'),
+        iconSlot.assignedElements({ flatten: true })[0] ===
+          split.querySelector('oscd-circular-progress'),
       ).to.equal(true);
+    });
+
+    it('restores dropdown focus on Escape', async () => {
+      await openMenu();
+      await sendKeys({ press: 'Escape' });
+      await waitUntil(
+        () => !menu.open && trigger.getAttribute('aria-expanded') === 'false',
+      );
+      expect(split.shadowRoot!.activeElement === trigger).to.equal(true);
     });
   });
 });

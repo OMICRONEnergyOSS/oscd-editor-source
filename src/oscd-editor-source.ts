@@ -3,7 +3,8 @@ import { property, query, state } from 'lit/decorators.js';
 import { ScopedElementsMixin } from '@open-wc/scoped-elements/lit-element.js';
 import { newEditEventV2 } from '@openscd/oscd-api/utils.js';
 import { localstorage } from '@omicronenergy/oscd-ui/decorators/localstorage.js';
-import { OscdFilledButton } from '@omicronenergy/oscd-ui/button/OscdFilledButton.js';
+import { OscdFilledSplitButton } from '@omicronenergy/oscd-ui/split-button/OscdFilledSplitButton.js';
+import { OscdMenuCheckboxItem } from '@omicronenergy/oscd-ui/menu/OscdMenuCheckboxItem.js';
 import { OscdAceEditor } from '@omicronenergy/oscd-ui/ace-editor/OscdAceEditor.js';
 import { OscdWarnDialog } from '@omicronenergy/oscd-ui/dialog/warning/OscdWarnDialog.js';
 
@@ -56,7 +57,8 @@ function deserializeSelectedValidators(raw: string): string[] {
 export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
   static scopedElements = {
     'oscd-ace-editor': OscdAceEditor,
-    'oscd-filled-button': OscdFilledButton,
+    'oscd-filled-split-button': OscdFilledSplitButton,
+    'oscd-menu-checkbox-item': OscdMenuCheckboxItem,
     'oscd-warn-dialog': OscdWarnDialog,
     'oscd-validation-actions': ValidationActions,
     'oscd-validation-report': ValidationReport,
@@ -101,6 +103,13 @@ export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
     deserializer: deserializeSelectedValidators,
   })
   private selectedValidators: string[] = [SCHEMA_VALIDATOR_ID];
+
+  @state()
+  @localstorage<boolean>({
+    default: false,
+    deserializer: raw => JSON.parse(raw) === true,
+  })
+  private formatOnApply = false;
 
   @state()
   private reportOpen = false;
@@ -193,6 +202,12 @@ export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
     this.selectedValidators = e.detail;
   }
 
+  private handleFormatOnApplyChange(event: Event): void {
+    if (event.currentTarget instanceof OscdMenuCheckboxItem) {
+      this.formatOnApply = event.currentTarget.checked;
+    }
+  }
+
   private handleToggleReport(): void {
     this.reportOpen = !this.reportOpen;
   }
@@ -211,13 +226,9 @@ export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
     editor.focus();
   }
 
-  applyChanges() {
-    if (!this.xmlText || !this.docName) {
-      return;
-    }
-
+  private parseXml(text: string): XMLDocument | undefined {
     const parser = new DOMParser();
-    const parsed = parser.parseFromString(this.xmlText, 'application/xml');
+    const parsed = parser.parseFromString(text, 'application/xml');
     const parseError = parsed.querySelector('parsererror');
     if (parseError) {
       const errorMsg =
@@ -229,7 +240,31 @@ export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
         message: errorMsg,
         onOk: () => {},
       });
+      return undefined;
+    }
+    return parsed;
+  }
+
+  applyChanges(): void {
+    if (!this.xmlText || !this.docName) {
       return;
+    }
+
+    let parsed = this.parseXml(this.xmlText);
+    if (parsed === undefined) {
+      return;
+    }
+    //Notice, we're doing this AFTER already parsing. This is by design.
+    //In cases where the previous parseXml() fails to return a document,
+    //the XML is malformed and we must NOT touch/format anything until the
+    //user corrects this. It unfortunately means we need to re-parse, but
+    //thats a lot safer than attempting a format of malformed XML.
+    if (this.formatOnApply) {
+      this.oscdAceEditor.format();
+      parsed = this.parseXml(this.xmlText);
+      if (parsed === undefined) {
+        return;
+      }
     }
 
     if (this.doc?.documentElement) {
@@ -311,12 +346,21 @@ export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
             @validate=${this.handleValidate}
             @toggle-report=${this.handleToggleReport}
           ></oscd-validation-actions>
-          <oscd-filled-button
-            ?disabled=${!this.dirty}
-            @click=${() => this.applyChanges()}
+          <oscd-filled-split-button
+            .primaryDisabled=${!this.dirty}
+            menu-label="Apply options"
+            @action=${this.applyChanges}
           >
             Apply
-          </oscd-filled-button>
+            <oscd-menu-checkbox-item
+              slot="menu-item"
+              keep-open
+              .checked=${this.formatOnApply}
+              @change=${this.handleFormatOnApplyChange}
+            >
+              <span slot="headline">Format on Apply</span>
+            </oscd-menu-checkbox-item>
+          </oscd-filled-split-button>
         </div>
       </oscd-ace-editor>
       ${this.renderReport()}

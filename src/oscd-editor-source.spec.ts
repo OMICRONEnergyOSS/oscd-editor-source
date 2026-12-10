@@ -38,7 +38,32 @@ describe('oscd-editor-source', () => {
     return button;
   }
 
+  const applyControl = () =>
+    plugin.shadowRoot!.querySelector('oscd-filled-split-button')!;
+  const getApplyButton = () =>
+    applyControl().shadowRoot!.querySelector<
+      HTMLElement & { disabled: boolean }
+    >('split-primary-button')!;
+  const formatOption = () =>
+    applyControl().querySelector('oscd-menu-checkbox-item')!;
+
+  async function openApplyMenu() {
+    const split = applyControl();
+    await split.updateComplete;
+    const menu = split.shadowRoot!.querySelector('oscd-menu')!;
+    menu.quick = true;
+    const trigger =
+      split.shadowRoot!.querySelector<HTMLElement>('split-menu-button')!;
+    trigger.focus();
+    await sendKeys({ press: 'Space' });
+    await waitUntil(
+      () => menu.open && formatOption().shadowRoot!.activeElement !== null,
+    );
+    return menu;
+  }
+
   beforeEach(async () => {
+    localStorage.removeItem('oscd-editor-source:formatOnApply');
     const sclDoc = new DOMParser().parseFromString(
       sclXmlDocString,
       'application/xml',
@@ -56,6 +81,7 @@ describe('oscd-editor-source', () => {
   afterEach(() => {
     document.getElementById('ace_settingsmenu')?.remove();
     plugin.remove();
+    localStorage.removeItem('oscd-editor-source:formatOnApply');
   });
 
   it('loads a document supplied after the first render', async () => {
@@ -69,9 +95,7 @@ describe('oscd-editor-source', () => {
       new XMLSerializer().serializeToString(plugin.doc!),
     );
     expect(editor.getCursorPosition()).to.deep.equal({ row: 0, column: 0 });
-    expect(
-      plugin.shadowRoot?.querySelector('oscd-filled-button')?.disabled,
-    ).to.equal(true);
+    expect(getApplyButton().disabled).to.equal(true);
   });
 
   it('enables Apply for typed edits and dispatches a root replacement', async () => {
@@ -93,7 +117,7 @@ describe('oscd-editor-source', () => {
       column: start.column + replacement.length,
     });
 
-    const applyButton = plugin.shadowRoot!.querySelector('oscd-filled-button')!;
+    const applyButton = getApplyButton();
     expect(applyButton.disabled).to.equal(false);
     expect(plugin.doc!.documentElement === originalRoot).to.equal(true);
 
@@ -130,7 +154,7 @@ describe('oscd-editor-source', () => {
     await sendKeys({ type: 'Changed' });
     await waitUntil(() => plugin.xmlText.includes('desc="Changed"'));
     await plugin.updateComplete;
-    const applyButton = plugin.shadowRoot!.querySelector('oscd-filled-button')!;
+    const applyButton = getApplyButton();
     expect(applyButton.disabled).to.equal(false);
 
     toolbarAction('Undo').click();
@@ -139,8 +163,11 @@ describe('oscd-editor-source', () => {
     expect(applyButton.disabled).to.equal(true);
   });
 
-  it('shows the shared warning dialog without applying invalid XML', async () => {
+  it('warns without rewriting or applying invalid XML with Format on Apply enabled', async () => {
     const editor = await waitForEditor();
+    await openApplyMenu();
+    formatOption().click();
+    await sendKeys({ press: 'Escape' });
     const original = new XMLSerializer().serializeToString(plugin.doc!);
     const invalidXml = '<SCL></wrong>';
     let editCount = 0;
@@ -153,7 +180,7 @@ describe('oscd-editor-source', () => {
     await plugin.warnDialog.updateComplete;
     await plugin.warnDialog.dialog.updateComplete;
 
-    const applyButton = plugin.shadowRoot!.querySelector('oscd-filled-button')!;
+    const applyButton = getApplyButton();
     applyButton.click();
     await waitUntil(() => plugin.warnDialog.dialog.open);
     await plugin.warnDialog.updateComplete;
@@ -189,9 +216,7 @@ describe('oscd-editor-source', () => {
 
     expect(editor.getValue()).to.include('desc="external edit"');
     expect(editor.getValue()).not.to.include('draft');
-    expect(
-      plugin.shadowRoot?.querySelector('oscd-filled-button')?.disabled,
-    ).to.equal(true);
+    expect(getApplyButton().disabled).to.equal(true);
 
     editor.insert('draft');
     await waitUntil(() => plugin.xmlText.startsWith('draft'));
@@ -230,6 +255,139 @@ describe('oscd-editor-source', () => {
     toolbarAction('Format XML').click();
     await waitUntil(() => plugin.xmlText === editor.getValue());
     expect(editor.getValue()).to.include('\n\t<Substation');
+  });
+
+  describe('Format on Apply', () => {
+    const compact = '<SCL><Substation name="Changed"/></SCL>';
+    const formatted = '<SCL>\n\t<Substation name="Changed"/>\n</SCL>\n';
+
+    async function editBuffer() {
+      const editor = await waitForEditor();
+      editor.setValue(compact, -1);
+      await waitUntil(() => plugin.xmlText === compact);
+      await plugin.updateComplete;
+      return editor;
+    }
+
+    it('defaults off and applies the unformatted buffer unchanged', async () => {
+      const editor = await editBuffer();
+      expect(formatOption().checked).to.equal(false);
+      const applied = oneEvent(plugin, 'oscd-edit-v2');
+      getApplyButton().click();
+      const event: EditEventV2 = await applied;
+      const edits = event.detail.edit;
+      if (!Array.isArray(edits)) {
+        throw new Error('Expected root replacement edits');
+      }
+      const insert = edits.find(isInsert);
+      if (insert === undefined) {
+        throw new Error('Missing inserted root');
+      }
+      expect(new XMLSerializer().serializeToString(insert.node)).to.equal(
+        compact,
+      );
+      expect(editor.getValue()).to.equal(compact);
+      expect(plugin.xmlText).to.equal(compact);
+    });
+
+    it('formats the entire buffer before applying, ignoring the current selection', async () => {
+      const editor = await editBuffer();
+      editor.find('Substation');
+      await openApplyMenu();
+      formatOption().click();
+      const applied = oneEvent(plugin, 'oscd-edit-v2');
+      getApplyButton().click();
+      const event: EditEventV2 = await applied;
+      const edits = event.detail.edit;
+      if (!Array.isArray(edits)) {
+        throw new Error('Expected root replacement edits');
+      }
+      const insert = edits.find(isInsert);
+      if (insert === undefined) {
+        throw new Error('Missing inserted root');
+      }
+      expect(new XMLSerializer().serializeToString(insert.node)).to.equal(
+        formatted.trimEnd(),
+      );
+      expect(plugin.xmlText).to.equal(formatted);
+      expect(editor.getValue()).to.equal(formatted);
+      await plugin.updateComplete;
+      expect(getApplyButton().disabled).to.equal(true);
+      editor.insert(' ');
+      await waitUntil(() => plugin.xmlText !== formatted);
+      await plugin.updateComplete;
+      expect(getApplyButton().disabled).to.equal(false);
+    });
+
+    it('keeps preferences reachable while clean and persists the choice across instances', async () => {
+      await waitForEditor();
+      expect(getApplyButton().disabled).to.equal(true);
+      const original = plugin.xmlText;
+      let edits = 0;
+      plugin.addEventListener('oscd-edit-v2', () => {
+        edits += 1;
+      });
+      const menu = await openApplyMenu();
+      expect(menu.items.length).to.equal(1);
+      expect(formatOption().textContent!.trim()).to.equal('Format on Apply');
+      formatOption().click();
+      expect(menu.open).to.equal(true);
+      expect(edits).to.equal(0);
+      expect(plugin.xmlText).to.equal(original);
+      expect(
+        JSON.parse(localStorage.getItem('oscd-editor-source:formatOnApply')!),
+      ).to.equal(true);
+
+      plugin.remove();
+      plugin = await fixture(html`<oscd-editor-source></oscd-editor-source>`);
+      await plugin.updateComplete;
+      expect(formatOption().checked).to.equal(true);
+      await openApplyMenu();
+      formatOption().click();
+      expect(
+        JSON.parse(localStorage.getItem('oscd-editor-source:formatOnApply')!),
+      ).to.equal(false);
+    });
+
+    it('uses the off default for malformed or non-boolean stored preferences', async () => {
+      for (const stored of ['not-json', '"true"']) {
+        plugin.remove();
+        localStorage.setItem('oscd-editor-source:formatOnApply', stored);
+        plugin = await fixture(html`<oscd-editor-source></oscd-editor-source>`);
+        await plugin.updateComplete;
+        expect(formatOption().checked).to.equal(false);
+      }
+    });
+
+    it('rejects malformed formatter output instead of applying it', async () => {
+      await editBuffer();
+      const original = new XMLSerializer().serializeToString(plugin.doc!);
+      await openApplyMenu();
+      formatOption().click();
+      plugin.oscdAceEditor.format = () => {
+        plugin.oscdAceEditor.value = '<SCL>';
+        plugin.oscdAceEditor.dispatchEvent(
+          new CustomEvent('change', {
+            detail: plugin.oscdAceEditor.value,
+            bubbles: true,
+            composed: true,
+          }),
+        );
+      };
+      let edits = 0;
+      plugin.addEventListener('oscd-edit-v2', () => {
+        edits += 1;
+      });
+      getApplyButton().click();
+      await waitUntil(() => plugin.warnDialog.dialog.open);
+      expect(edits).to.equal(0);
+      expect(new XMLSerializer().serializeToString(plugin.doc!)).to.equal(
+        original,
+      );
+      expect(getApplyButton().disabled).to.equal(false);
+      plugin.warnDialog.shadowRoot!.querySelector('oscd-filled-button')!.click();
+      await waitUntil(() => !plugin.warnDialog.dialog.open);
+    });
   });
 
   it('folds XML and opens search through the toolbar', async () => {
@@ -294,7 +452,8 @@ describe('oscd-editor-source', () => {
       editor.setValue(text, -1);
       await waitUntil(() => plugin.xmlText === text);
       actions()
-        .shadowRoot!.querySelector<HTMLElement>('oscd-outlined-button')!
+        .shadowRoot!.querySelector('oscd-outlined-split-button')!
+        .shadowRoot!.querySelector<HTMLElement>('split-primary-button')!
         .click();
     }
 
@@ -371,7 +530,8 @@ describe('oscd-editor-source', () => {
       expect(report()!.shadowRoot!.querySelector('.stale')).to.not.equal(null);
 
       actions()
-        .shadowRoot!.querySelector<HTMLElement>('oscd-outlined-button')!
+        .shadowRoot!.querySelector('oscd-outlined-split-button')!
+        .shadowRoot!.querySelector<HTMLElement>('split-primary-button')!
         .click();
       await waitUntil(() => report() === null, 'report did not close', {
         timeout: 6000,

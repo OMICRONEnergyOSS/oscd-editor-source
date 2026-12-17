@@ -3,7 +3,7 @@ import { sendKeys } from '@web/test-runner-commands';
 
 import ValidationReport from './validation-report.js';
 
-import type { Finding } from './validation-report.js';
+import type { Finding } from './validation/Finding.js';
 
 customElements.define('oscd-validation-report', ValidationReport);
 

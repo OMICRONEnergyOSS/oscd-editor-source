@@ -10,7 +10,7 @@ import { OscdWarnDialog } from '@omicronenergy/oscd-ui/dialog/warning/OscdWarnDi
 
 import ValidationActions from './validation-actions.js';
 import ValidationReport, { isProblem, mergeFindings } from './validation-report.js';
-import { runValidator } from './validation/run-validator.js';
+import { runValidators } from './validation/run-validator.js';
 import {
   SCHEMA_VALIDATOR_ID,
   validateSchema,
@@ -27,7 +27,7 @@ import type {
   ValidatorOption,
 } from './validation-actions.js';
 import type { Validate } from './validation/run-validator.js';
-import type { Finding } from './validation-report.js';
+import type { Finding } from './validation/Finding.js';
 
 interface ValidationRun {
   /** Editor text the outcomes belong to. */
@@ -242,21 +242,14 @@ export default class OscdEditorSource extends ScopedElementsMixin(LitElement) {
     const selected = VALIDATORS.filter(validator =>
       this.selectedValidators.includes(validator.id),
     );
-    const outcomes = await Promise.all(
-      selected.map(async validator => ({
-        label: validator.label,
-        outcome: await runValidator(validator.run, text, context),
-      })),
-    );
+    const outcome = await runValidators(selected, text, context);
     this.validating = false;
 
-    outcomes.forEach(({ label, outcome }) => {
-      if (outcome.status === 'failed') {
-        run.failures.push(`${label}: ${outcome.reason}`);
-      } else {
-        run.findings.push(...outcome.findings);
-      }
-    });
+    run.findings = outcome.findings;
+    run.failures = outcome.failures.map(
+      failure =>
+        `${this.validatorLabels[failure.validatorId] ?? failure.validatorId}: ${failure.reason}`,
+    );
     this.lastRun = run;
     // Problems and failures need attention; notes alone do not open the panel.
     this.reportOpen = run.failures.length > 0 || run.findings.some(isProblem);

@@ -91,7 +91,7 @@ Pure TypeScript under `src/validation/`; no Ace, Lit or OpenSCD imports. Validat
 2. `buildNsdRegistry(docs)`.
 3. `planNamespaces(doc, registry)` → groups + notes.
 4. Per group: `resolveNsdSet(registry, namespace)`, then `checkTypes(...)`.
-5. Map issues to `Finding`s (error, with `source`), notes to `Finding`s (info), locate elements in `text` (`source-index.ts`, unchanged).
+5. Map issues to `Finding`s (error, with `source`), notes to `Finding`s (info), locate elements in `text` using the shared `dom-to-source-mapper.ts`.
 6. Outcome `completed`. Any exception → `failed` with its message.
 
 No SCL-version gate. A document without `DataTypeTemplates` completes with no findings. Missing support files are never `failed`; they become notes.
@@ -105,7 +105,7 @@ src/validation/template/nsd-planner.ts
 src/validation/template/nsd-resolver.ts
 src/validation/template/nsd-validation-engine.ts   (from rules.ts)
 src/validation/template/template-validator.ts      (orchestrates)
-src/validation/template/source-index.ts            (unchanged)
+src/validation/dom-to-source-mapper.ts              (shared mapper)
 ```
 
 Each has a sibling `*.spec.ts`.

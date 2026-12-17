@@ -4,7 +4,7 @@ import type {
   ValidationContext,
   ValidationOutcome,
 } from '../run-validator.js';
-import type { Finding } from '../../validation-report.js';
+import type { Finding } from '../Finding.js';
 
 export const SCHEMA_VALIDATOR_ID = 'schema';
 

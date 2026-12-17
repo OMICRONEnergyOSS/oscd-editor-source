@@ -64,6 +64,21 @@ describe('validateTemplate', () => {
     expect(dangling?.location).to.deep.equal({ line: 8, column: 7 });
   });
 
+  it('retains errors without locations and returns DOCTYPE status separately', async () => {
+    const text = scl(
+      '    <LNodeType id="L" lnClass="LLN0"><DO name="X" type="missing"/></LNodeType>',
+    ).replace('?>', '?>\n<!DOCTYPE SCL>');
+    const outcome = await validateTemplate(text, { docs });
+    if (outcome.status !== 'completed') {
+      throw new Error(outcome.reason);
+    }
+
+    expect(outcome.mappingUnavailable).to.equal('doctype');
+    expect(outcome.findings.filter(f => f.severity === 'error')).to.have.length(2);
+    expect(outcome.findings.every(f => f.location === undefined)).to.equal(true);
+    expect(outcome.findings.some(f => f.message.includes('DOCTYPE'))).to.equal(false);
+  });
+
   it('survives quotes in identifiers', async () => {
     const result = await findings(scl('    <DOType id=\'a"b\' cdc="SPS"/>'));
 

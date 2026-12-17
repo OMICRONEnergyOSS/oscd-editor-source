@@ -2,14 +2,14 @@ import { checkTypeReferences, checkTypes } from './nsd-validation-engine.js';
 import { planNamespaces } from './nsd-planner.js';
 import { buildNsdRegistry } from './nsd-registry.js';
 import { resolveNsdSet } from './nsd-resolver.js';
-import { locateElements } from './source-index.js';
+import { locateElements } from '../dom-to-source-mapper.js';
 
 import type { TemplateIssue } from './nsd-validation-engine.js';
 import type {
   ValidationContext,
   ValidationOutcome,
 } from '../run-validator.js';
-import type { Finding } from '../../validation-report.js';
+import type { Finding } from '../Finding.js';
 
 export const TEMPLATE_VALIDATOR_ID = 'template';
 
@@ -59,7 +59,10 @@ export async function validateTemplate(
 
   const locations = locateElements(text, doc);
   const findings: Finding[] = checked.map(({ issue, source }) => {
-    const location = locations?.get(issue.element);
+    const location =
+      locations.status === 'mapped'
+        ? locations.locations.get(issue.element)
+        : undefined;
 
     return {
       validatorId: TEMPLATE_VALIDATOR_ID,
@@ -84,5 +87,11 @@ export async function validateTemplate(
     }),
   );
 
-  return { status: 'completed', findings };
+  return {
+    status: 'completed',
+    findings,
+    ...(locations.status === 'unavailable'
+      ? { mappingUnavailable: locations.reason }
+      : {}),
+  };
 }

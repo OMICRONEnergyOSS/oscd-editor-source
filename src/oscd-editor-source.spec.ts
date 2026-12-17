@@ -557,6 +557,72 @@ describe('oscd-editor-source', () => {
       expect(editor.getCursorPosition().row).to.equal(line - 1);
     });
 
+    it('navigates to mapped UTF-16 columns without expanding tabs', async () => {
+      actions().dispatchEvent(
+        new CustomEvent('validators-change', {
+          detail: ['template'],
+          bubbles: true,
+          composed: true,
+        }),
+      );
+      await plugin.updateComplete;
+      const text = [
+        '<SCL xmlns="http://www.iec.ch/61850/2003/SCL">',
+        '<DataTypeTemplates>',
+        '<LNodeType id="L" lnClass="LLN0">',
+        '\t\u{1f600}<DO name="X" type="missing"/>',
+        '</LNodeType>',
+        '</DataTypeTemplates>',
+        '</SCL>',
+      ].join('\n');
+      await validate(text);
+      await waitUntil(() => report() !== null, 'no report opened');
+
+      const finding = report()!.findings.find(f => f.severity === 'error')!;
+      expect(finding.location).to.deep.equal({ line: 4, column: 4 });
+      report()!.shadowRoot!.querySelector<HTMLElement>('.finding')!.click();
+
+      const editor = await waitForEditor();
+      expect(editor.getCursorPosition()).to.deep.equal({ row: 3, column: 3 });
+    });
+
+    it('shows one shared mapping note and preserves schema locations for a DOCTYPE', async () => {
+      actions().dispatchEvent(
+        new CustomEvent('validators-change', {
+          detail: ['schema', 'template'],
+          bubbles: true,
+          composed: true,
+        }),
+      );
+      await plugin.updateComplete;
+      await validate(
+        '<!DOCTYPE SCL>' +
+        invalidText.replace(
+          '</SCL>',
+          '<DataTypeTemplates><LNodeType id="L" lnClass="LLN0">' +
+          '<DO name="X" type="missing"/></LNodeType></DataTypeTemplates></SCL>',
+        ),
+      );
+      await waitUntil(() => report() !== null, 'no report opened', {
+        timeout: 6000,
+      });
+      const result = report()!;
+      const notes = result.findings.filter(f => f.validatorId === 'source-mapping');
+      expect(notes).to.have.length(1);
+      expect(notes[0].severity).to.equal('info');
+      expect(result.findings.some(f =>
+        f.validatorId === 'schema' && f.location !== undefined,
+      )).to.equal(true);
+      const templateErrors = result.findings.filter(f =>
+        f.validatorId === 'template' && f.severity === 'error',
+      );
+      expect(templateErrors).to.have.length(1);
+      expect(templateErrors[0].location).to.equal(undefined);
+      expect(result.shadowRoot!.querySelector('.notes')?.textContent).to.contain(
+        'DOCTYPE',
+      );
+    });
+
     it('keeps report gutter annotations after edits and preserves updating Ace diagnostics', async () => {
       const editor = await waitForEditor();
       const multiline = invalidText.replace('><Header/>', '>\n<Header/>\n');
